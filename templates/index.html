@@ -11,18 +11,11 @@
     <p class="kicker">Paris intramuros · location · appartement</p>
     <h1>Jusqu’à {{ max_rent }}&nbsp;€</h1>
     <p class="lede">{{ total }} annonce{% if total != 1 %}s{% endif %} qui matchent tes critères. Une alerte ntfy part à chaque nouvelle offre.</p>
-    {% if ntfy_topic %}
-    <aside class="ntfy">
-      <p>Téléphone : installe <a href="https://ntfy.sh/">ntfy</a>, puis abonne-toi au topic</p>
-      <code>{{ ntfy_topic }}</code>
-      <p class="hint">Serveur {{ ntfy_server }} — ne partage pas ce topic.</p>
-    </aside>
-    {% endif %}
   </header>
 
   <main>
     {% if not listings %}
-    <p class="empty">Aucune annonce en base. Lance <code>python watch.py --no-notify</code> une première fois.</p>
+    <p class="empty">Aucune annonce en base pour l’instant. La veille passe toutes les 30 minutes.</p>
     {% else %}
     <ol class="feed">
       {% for item in listings %}

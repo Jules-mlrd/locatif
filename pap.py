@@ -17,8 +17,10 @@ USER_AGENT = (
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
 )
 LISTING_HREF_RE = re.compile(r"^/annonces/[^?]+\-r(\d+)$")
-PRICE_RE = re.compile(r"(\d[\d\s\u00a0]*)\s*€")
-POSTAL_RE = re.compile(r"\b(75(?:0[1-9]|1[0-9]|20))\b")
+# PAP groups thousands with a dot: "1.010 €".
+PRICE_RE = re.compile(r"(\d[\d\s\u00a0.]*)\s*€")
+POSTAL_RE = re.compile(r"\b(750(?:0[1-9]|1[0-9]|20)|75116)\b")
+ARRON_RE = re.compile(r"paris\s*(\d{1,2})(?:er|e)\b", re.I)
 
 
 def fetch_html(url: str) -> str:
@@ -74,8 +76,12 @@ def parse_listings(html: str, criteria: Criteria) -> list[dict]:
         image = img.get("src") if img else None
         postal = None
         postal_match = POSTAL_RE.search(f"{location} {href}")
+        arron_match = ARRON_RE.search(location)
         if postal_match:
             postal = postal_match.group(1)
+        elif arron_match and 1 <= int(arron_match.group(1)) <= 20:
+            # Many cards only say "Paris 10E": derive 75010.
+            postal = f"750{int(arron_match.group(1)):02d}"
 
         haystack = " ".join(part for part in (location, href, description) if part)
         if criteria.intramuros_only and not is_paris_intramuros(haystack):

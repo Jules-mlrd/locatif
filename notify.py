@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 
 def ntfy_config() -> tuple[str, str]:
     load_dotenv()
-    server = os.getenv("NTFY_SERVER", "https://ntfy.sh").rstrip("/")
+    server = (os.getenv("NTFY_SERVER") or "https://ntfy.sh").rstrip("/")
     topic = os.getenv("NTFY_TOPIC", "").strip()
     if not topic:
         raise SystemExit("NTFY_TOPIC is missing in .env")

@@ -4,40 +4,43 @@ from __future__ import annotations
 
 import argparse
 import os
+import sys
 import time
+import traceback
 
 from dotenv import load_dotenv
 
 from criteria import Criteria
 from notify import notify_new_listings
 from pap import collect_pap
-from store import connect, mark_notified, upsert_listing
+from store import connect, list_unnotified, mark_notified, upsert_listing
 
 
 def run_once(*, send_alerts: bool, site_url: str | None) -> int:
     criteria = Criteria.from_env()
-    pages = int(os.getenv("WATCH_PAGES", "3"))
+    pages = int(os.getenv("WATCH_PAGES") or "3")
     listings = collect_pap(criteria, pages=pages)
-    conn = connect()
-    new_items: list[dict] = []
-    for listing in listings:
-        if upsert_listing(conn, listing):
-            new_items.append(listing)
-    conn.close()
+    with connect() as conn:
+        new_count = sum(upsert_listing(conn, listing) for listing in listings)
+        print(f"{len(listings)} annonces correspondantes, {new_count} nouvelle(s).")
 
-    print(f"{len(listings)} annonces correspondantes, {len(new_items)} nouvelle(s).")
-    if send_alerts and new_items:
-        notify_new_listings(new_items, site_url=site_url)
-        conn = connect()
-        mark_notified(conn, [item["id"] for item in new_items])
-        conn.close()
-        print("Notification ntfy envoyée.")
-    return len(new_items)
+        # Alert from the notified flag, not from this run's inserts: a failed
+        # send leaves the rows pending and the next run retries them.
+        pending = list_unnotified(conn)
+        if not pending:
+            return new_count
+        if send_alerts:
+            notify_new_listings(pending, site_url=site_url)
+            print(f"Notification ntfy envoyée ({len(pending)} annonce(s)).")
+        else:
+            print(f"{len(pending)} annonce(s) marquée(s) comme vues sans alerte.")
+        mark_notified(conn, [item["id"] for item in pending])
+    return new_count
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Collect matching PAP listings into SQLite. Does not use ScrapingBot."
+        description="Collect matching PAP listings into Postgres. Does not use ScrapingBot."
     )
     parser.add_argument("--loop", action="store_true", help="Keep watching.")
     parser.add_argument(
@@ -49,7 +52,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--no-notify",
         action="store_true",
-        help="Save listings without sending ntfy.",
+        help="Save listings and mark them seen without sending ntfy.",
     )
     return parser.parse_args()
 
@@ -57,12 +60,17 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     load_dotenv()
     args = parse_args()
-    site_url = os.getenv("SITE_URL", "http://127.0.0.1:8765").rstrip("/")
+    site_url = (os.getenv("SITE_URL") or "http://127.0.0.1:8765").rstrip("/")
     send_alerts = not args.no_notify
-    while True:
+    if not args.loop:
         run_once(send_alerts=send_alerts, site_url=site_url)
-        if not args.loop:
-            break
+        return
+    while True:
+        try:
+            run_once(send_alerts=send_alerts, site_url=site_url)
+        except Exception:
+            # A network hiccup (PAP, ntfy, database) must not stop the watch.
+            traceback.print_exc(file=sys.stderr)
         time.sleep(max(60, args.interval))
 
 

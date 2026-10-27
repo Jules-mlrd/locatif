@@ -1,119 +1,76 @@
-"""SQLite store for matching listings."""
+"""Postgres (Supabase) store for matching listings."""
 
 from __future__ import annotations
 
-import sqlite3
-from datetime import datetime, timezone
-from pathlib import Path
+import os
 from typing import Any
 
-DB_PATH = Path("data/listings.db")
+import psycopg
+from dotenv import load_dotenv
+from psycopg.rows import dict_row
+
+FIELDS = (
+    "url",
+    "title",
+    "description",
+    "price",
+    "rooms",
+    "surface",
+    "location",
+    "postal_code",
+    "image",
+    "source",
+)
 
 
-def connect(path: Path = DB_PATH) -> sqlite3.Connection:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
-    conn.row_factory = sqlite3.Row
-    conn.execute(
-        """
-        CREATE TABLE IF NOT EXISTS listings (
-            id TEXT PRIMARY KEY,
-            url TEXT UNIQUE NOT NULL,
-            title TEXT,
-            description TEXT,
-            price INTEGER,
-            rooms TEXT,
-            surface TEXT,
-            location TEXT,
-            postal_code TEXT,
-            image TEXT,
-            source TEXT,
-            first_seen TEXT NOT NULL,
-            last_seen TEXT NOT NULL,
-            notified INTEGER NOT NULL DEFAULT 0
-        )
-        """
+def connect() -> psycopg.Connection:
+    load_dotenv()
+    url = os.getenv("DATABASE_URL", "").strip()
+    if not url:
+        raise SystemExit("DATABASE_URL is missing in .env")
+    # Supabase's transaction pooler cannot keep server-side prepared statements.
+    return psycopg.connect(
+        url, row_factory=dict_row, autocommit=True, prepare_threshold=None
     )
-    conn.commit()
-    return conn
 
 
-def upsert_listing(conn: sqlite3.Connection, listing: dict[str, Any]) -> bool:
+def upsert_listing(conn: psycopg.Connection, listing: dict[str, Any]) -> bool:
     """Insert or refresh a listing. Returns True if it is new."""
-    now = datetime.now(timezone.utc).isoformat()
-    existing = conn.execute(
-        "SELECT id FROM listings WHERE id = ?", (listing["id"],)
-    ).fetchone()
-    if existing:
-        conn.execute(
-            """
-            UPDATE listings
-            SET url = ?, title = ?, description = ?, price = ?, rooms = ?,
-                surface = ?, location = ?, postal_code = ?, image = ?,
-                source = ?, last_seen = ?
-            WHERE id = ?
-            """,
-            (
-                listing["url"],
-                listing.get("title"),
-                listing.get("description"),
-                listing.get("price"),
-                listing.get("rooms"),
-                listing.get("surface"),
-                listing.get("location"),
-                listing.get("postal_code"),
-                listing.get("image"),
-                listing.get("source"),
-                now,
-                listing["id"],
-            ),
-        )
-        conn.commit()
-        return False
-
-    conn.execute(
-        """
-        INSERT INTO listings (
-            id, url, title, description, price, rooms, surface, location,
-            postal_code, image, source, first_seen, last_seen, notified
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+    params = {"id": listing["id"], **{field: listing.get(field) for field in FIELDS}}
+    columns = ", ".join(("id", *FIELDS))
+    values = ", ".join(f"%({name})s" for name in ("id", *FIELDS))
+    updates = ", ".join(f"{field} = excluded.{field}" for field in FIELDS)
+    row = conn.execute(
+        f"""
+        INSERT INTO listings ({columns}) VALUES ({values})
+        ON CONFLICT (id) DO UPDATE SET {updates}, last_seen = now()
+        RETURNING (xmax = 0) AS inserted
         """,
-        (
-            listing["id"],
-            listing["url"],
-            listing.get("title"),
-            listing.get("description"),
-            listing.get("price"),
-            listing.get("rooms"),
-            listing.get("surface"),
-            listing.get("location"),
-            listing.get("postal_code"),
-            listing.get("image"),
-            listing.get("source"),
-            now,
-            now,
-        ),
-    )
-    conn.commit()
-    return True
+        params,
+    ).fetchone()
+    return bool(row and row["inserted"])
 
 
-def mark_notified(conn: sqlite3.Connection, listing_ids: list[str]) -> None:
+def list_unnotified(conn: psycopg.Connection) -> list[dict[str, Any]]:
+    return conn.execute(
+        "SELECT * FROM listings WHERE NOT notified ORDER BY first_seen, price"
+    ).fetchall()
+
+
+def mark_notified(conn: psycopg.Connection, listing_ids: list[str]) -> None:
     if not listing_ids:
         return
-    conn.executemany(
-        "UPDATE listings SET notified = 1 WHERE id = ?",
-        [(listing_id,) for listing_id in listing_ids],
+    conn.execute(
+        "UPDATE listings SET notified = true WHERE id = ANY(%s)", (listing_ids,)
     )
-    conn.commit()
 
 
-def list_listings(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+def list_listings(conn: psycopg.Connection) -> list[dict[str, Any]]:
     return conn.execute(
         "SELECT * FROM listings ORDER BY first_seen DESC, price ASC"
     ).fetchall()
 
 
-def count_listings(conn: sqlite3.Connection) -> int:
+def count_listings(conn: psycopg.Connection) -> int:
     row = conn.execute("SELECT COUNT(*) AS n FROM listings").fetchone()
     return int(row["n"]) if row else 0
