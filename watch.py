@@ -7,6 +7,8 @@ import os
 import sys
 import time
 import traceback
+from datetime import datetime
+from pathlib import Path
 
 from dotenv import load_dotenv
 
@@ -54,12 +56,28 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Save listings and mark them seen without sending ntfy.",
     )
+    parser.add_argument(
+        "--log",
+        type=Path,
+        help="Append output to this file (used by the scheduled task under pythonw).",
+    )
     return parser.parse_args()
+
+
+def redirect_output(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Start over past ~1 MB so the log never grows unbounded.
+    mode = "w" if path.exists() and path.stat().st_size > 1_000_000 else "a"
+    handle = path.open(mode, encoding="utf-8", buffering=1)
+    sys.stdout = sys.stderr = handle
+    print(f"--- {datetime.now():%Y-%m-%d %H:%M}")
 
 
 def main() -> None:
     load_dotenv()
     args = parse_args()
+    if args.log:
+        redirect_output(args.log)
     site_url = (os.getenv("SITE_URL") or "http://127.0.0.1:8765").rstrip("/")
     send_alerts = not args.no_notify
     if not args.loop:
