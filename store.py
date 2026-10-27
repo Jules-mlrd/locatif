@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from typing import Any
+from typing import Any, Literal
 
 import psycopg
 from dotenv import load_dotenv
@@ -16,11 +16,16 @@ FIELDS = (
     "price",
     "rooms",
     "surface",
+    "area",
     "location",
     "postal_code",
     "image",
     "source",
 )
+# Listings not seen on any site for this long drop off the board.
+BOARD_WINDOW = "7 days"
+
+Upsert = Literal["new", "duplicate", "known"]
 
 
 def connect() -> psycopg.Connection:
@@ -34,21 +39,51 @@ def connect() -> psycopg.Connection:
     )
 
 
-def upsert_listing(conn: psycopg.Connection, listing: dict[str, Any]) -> bool:
-    """Insert or refresh a listing. Returns True if it is new."""
-    params = {"id": listing["id"], **{field: listing.get(field) for field in FIELDS}}
-    columns = ", ".join(("id", *FIELDS))
-    values = ", ".join(f"%({name})s" for name in ("id", *FIELDS))
-    updates = ", ".join(f"{field} = excluded.{field}" for field in FIELDS)
+def find_duplicate(conn: psycopg.Connection, listing: dict[str, Any]) -> str | None:
+    """Same flat already listed on another site: same postal code, ~same area and rent."""
+    if not (listing.get("postal_code") and listing.get("area") and listing.get("price")):
+        return None
     row = conn.execute(
-        f"""
-        INSERT INTO listings ({columns}) VALUES ({values})
-        ON CONFLICT (id) DO UPDATE SET {updates}, last_seen = now()
-        RETURNING (xmax = 0) AS inserted
+        """
+        SELECT id FROM listings
+        WHERE dup_of IS NULL
+          AND source <> %(source)s
+          AND postal_code = %(postal_code)s
+          AND abs(area - %(area)s) <= 0.6
+          AND abs(price - %(price)s) <= greatest(15, %(price)s * 0.03)
+          AND last_seen > now() - interval '30 days'
+        ORDER BY first_seen
+        LIMIT 1
         """,
+        listing,
+    ).fetchone()
+    return row["id"] if row else None
+
+
+def upsert_listing(conn: psycopg.Connection, listing: dict[str, Any]) -> Upsert:
+    """Insert or refresh a listing. A new copy of a known flat is stored as a duplicate."""
+    params = {"id": listing["id"], **{field: listing.get(field) for field in FIELDS}}
+    updates = ", ".join(f"{field} = %({field})s" for field in FIELDS)
+    known = conn.execute(
+        f"UPDATE listings SET {updates}, last_seen = now() WHERE id = %(id)s RETURNING id",
         params,
     ).fetchone()
-    return bool(row and row["inserted"])
+    if known:
+        return "known"
+
+    params["dup_of"] = find_duplicate(conn, params)
+    # A duplicate never triggers its own alert: the first copy already did.
+    params["notified"] = params["dup_of"] is not None
+    columns = ("id", *FIELDS, "dup_of", "notified")
+    conn.execute(
+        f"""
+        INSERT INTO listings ({", ".join(columns)})
+        VALUES ({", ".join(f"%({name})s" for name in columns)})
+        ON CONFLICT (id) DO NOTHING
+        """,
+        params,
+    )
+    return "duplicate" if params["dup_of"] else "new"
 
 
 def list_unnotified(conn: psycopg.Connection) -> list[dict[str, Any]]:
@@ -66,11 +101,22 @@ def mark_notified(conn: psycopg.Connection, listing_ids: list[str]) -> None:
 
 
 def list_listings(conn: psycopg.Connection) -> list[dict[str, Any]]:
+    """Board rows: one per flat, with the other sites it is also listed on."""
     return conn.execute(
-        "SELECT * FROM listings ORDER BY first_seen DESC, price ASC"
+        f"""
+        SELECT l.*,
+               coalesce(
+                   jsonb_agg(jsonb_build_object('source', d.source, 'url', d.url)
+                             ORDER BY d.source) FILTER (WHERE d.id IS NOT NULL),
+                   '[]'
+               ) AS also
+        FROM listings l
+        LEFT JOIN listings d ON d.dup_of = l.id
+        WHERE l.dup_of IS NULL
+        GROUP BY l.id
+        -- Keep the flat while any site still shows it.
+        HAVING greatest(l.last_seen, max(d.last_seen)) > now() - interval '{BOARD_WINDOW}'
+        ORDER BY l.first_seen DESC, l.price ASC
+        """
     ).fetchall()
 
-
-def count_listings(conn: psycopg.Connection) -> int:
-    row = conn.execute("SELECT COUNT(*) AS n FROM listings").fetchone()
-    return int(row["n"]) if row else 0

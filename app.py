@@ -10,15 +10,31 @@ from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 from flask import Flask, Response, render_template, request
 
-from store import connect, count_listings, list_listings
+from store import connect, list_listings
 
 load_dotenv()
 
 PARIS = ZoneInfo("Europe/Paris")
+SITE_NAMES = {
+    "pap": "PAP",
+    "bienici": "Bien’ici",
+    "seloger": "SeLoger",
+    "logic-immo": "Logic-Immo",
+    "century21": "Century 21",
+    "locservice": "LocService",
+    "paruvendu": "ParuVendu",
+    "entreparticuliers": "EntreParticuliers",
+    "lesiteimmo": "LeSiteImmo",
+}
 
 # Assets live in public/ so Vercel serves them from its CDN; Flask serves the
 # same folder at /static when running locally.
 app = Flask(__name__, static_folder="public/static", static_url_path="/static")
+
+
+@app.template_filter("site")
+def site_name(source: str | None) -> str:
+    return SITE_NAMES.get(source or "", source or "")
 
 
 @app.before_request
@@ -47,13 +63,16 @@ def format_seen(value: datetime | None) -> str:
 def index():
     with connect() as conn:
         rows = list_listings(conn)
-        total = count_listings(conn)
+    sites = set()
     for row in rows:
         row["seen"] = format_seen(row.get("first_seen"))
+        sites.add(row["source"])
+        sites.update(other["source"] for other in row["also"])
     return render_template(
         "index.html",
         listings=rows,
-        total=total,
+        total=len(rows),
+        sites=len(sites),
         max_rent=os.getenv("MAX_RENT", "1050"),
     )
 

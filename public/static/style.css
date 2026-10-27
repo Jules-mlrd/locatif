@@ -140,6 +140,28 @@ h2 a {
   overflow: hidden;
 }
 
+.sources {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.6rem;
+  margin: 0;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.8rem;
+}
+
+.sources a:not(.open) {
+  color: var(--muted);
+}
+
+.sources a:not(.open)::before {
+  content: "aussi sur ";
+}
+
+.sources a:not(.open) ~ a:not(.open)::before {
+  content: "· ";
+}
+
 .open {
   font-family: ui-sans-serif, system-ui, sans-serif;
   font-size: 0.85rem;

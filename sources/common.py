@@ -1,0 +1,133 @@
+"""Shared helpers for listing sources: HTTP, text parsing, Paris filter.
+
+Sources only read public pages with a plain GET, like a browser would. Sites
+that answer with a bot wall are left out rather than worked around.
+"""
+
+from __future__ import annotations
+
+import html as html_lib
+import re
+from typing import Any
+
+import requests
+
+USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
+)
+HEADERS = {"User-Agent": USER_AGENT, "Accept-Language": "fr-FR,fr;q=0.9"}
+
+POSTAL_RE = re.compile(r"\b(750(?:0[1-9]|1[0-9]|20)|75116)\b")
+# "Paris 10E", "Paris 7ème", "Paris 13ᵉ", "PARIS 18", "paris-15e-arrondissement"
+ARRON_RE = re.compile(r"paris[\s-]+(\d{1,2})(?:\s*(?:er|ème|eme|e|ᵉ)\b|\b)", re.I)
+# Thousands may be grouped by spaces (incl. narrow/no-break) or dots: "1 049,99 €", "1.010 €".
+PRICE_RE = re.compile(r"(\d{1,3}(?:[\s  .]\d{3})+|\d+)(?:,\d{1,2})?\s*€")
+AREA_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*m(?:²|2)?(?:\s*\|\s*2)?(?![a-zé])", re.I)
+ROOMS_RE = re.compile(r"(\d+)\s*pi[eè]ces?", re.I)
+TYPE_ROOMS_RE = re.compile(r"\b[TF](\d)\b")
+COLOC_RE = re.compile(r"\bcoloc(?:ation)?\b", re.I)
+
+
+def fetch(url: str, *, timeout: int = 30) -> requests.Response:
+    response = requests.get(url, headers=HEADERS, timeout=timeout)
+    response.raise_for_status()
+    return response
+
+
+def fetch_html(url: str) -> str:
+    response = fetch(url)
+    if not response.encoding or response.encoding.lower() == "iso-8859-1":
+        response.encoding = response.apparent_encoding or "utf-8"
+    return response.text
+
+
+def clean(text: str | None) -> str:
+    if not text:
+        return ""
+    return re.sub(r"\s+", " ", html_lib.unescape(text)).strip()
+
+
+def parse_price(text: str | None) -> int | None:
+    """First rent amount followed by €. Pieces of text must be joined with ' | '."""
+    for match in PRICE_RE.finditer(text or ""):
+        value = int(re.sub(r"\D", "", match.group(1)))
+        if value >= 100:
+            return value
+    return None
+
+
+def parse_area(text: str | None) -> float | None:
+    match = AREA_RE.search(text or "")
+    return float(match.group(1).replace(",", ".")) if match else None
+
+
+def parse_rooms(text: str | None) -> int | None:
+    blob = text or ""
+    match = ROOMS_RE.search(blob) or TYPE_ROOMS_RE.search(blob)
+    if match:
+        return int(match.group(1))
+    if re.search(r"\bstudio\b", blob, re.I):
+        return 1
+    return None
+
+
+def find_postal(*texts: str | None) -> str | None:
+    blob = " ".join(t for t in texts if t)
+    match = POSTAL_RE.search(blob)
+    if match:
+        return match.group(1)
+    for match in ARRON_RE.finditer(blob):
+        number = int(match.group(1))
+        if 1 <= number <= 20:
+            return f"750{number:02d}"
+    return None
+
+
+def rooms_label(rooms: int | None) -> str | None:
+    if not rooms:
+        return None
+    return f"{rooms} pièce{'s' if rooms > 1 else ''}"
+
+
+def area_label(area: float | None) -> str | None:
+    if not area:
+        return None
+    return f"{area:g} m²".replace(".", ",")
+
+
+def paris_label(postal_code: str | None) -> str | None:
+    if not postal_code:
+        return None
+    number = 16 if postal_code == "75116" else int(postal_code[-2:])
+    return f"Paris {number}{'er' if number == 1 else 'e'}"
+
+
+def make_listing(
+    source: str,
+    ext_id: str,
+    url: str,
+    *,
+    price: int | None,
+    postal_code: str | None,
+    area: float | None = None,
+    rooms: int | None = None,
+    title: str | None = None,
+    description: str | None = None,
+    image: str | None = None,
+) -> dict[str, Any]:
+    location = paris_label(postal_code)
+    return {
+        "id": f"{source}-{ext_id}",
+        "url": url,
+        "title": clean(title) or location or "Appartement Paris",
+        "description": clean(description)[:600],
+        "price": price,
+        "rooms": rooms_label(rooms),
+        "surface": area_label(area),
+        "area": area,
+        "location": location,
+        "postal_code": postal_code,
+        "image": image,
+        "source": source,
+    }

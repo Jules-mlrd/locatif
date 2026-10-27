@@ -1,0 +1,167 @@
+"""Sites whose public search pages are server-rendered HTML.
+
+Instead of per-site CSS classes (which change often), each listing card is
+found from its detail link: climb from the link to the largest element that
+still holds a single listing, then read price, area, rooms and postal code
+from the card text.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from urllib.parse import urljoin
+
+from bs4 import BeautifulSoup, Tag
+
+from criteria import Criteria
+from sources.common import (
+    fetch_html,
+    find_postal,
+    make_listing,
+    parse_area,
+    parse_price,
+    parse_rooms,
+)
+
+
+# Image alt texts often end with " — photo 1".
+PHOTO_SUFFIX_RE = re.compile(r"\s*[—-]\s*photo\s*\d*\s*$", re.I)
+
+
+@dataclass(frozen=True)
+class HtmlSite:
+    name: str
+    base: str
+    pages: Callable[[Criteria], list[str]]
+    id_re: re.Pattern[str]
+
+
+def listing_id(site: HtmlSite, href: str) -> str | None:
+    match = site.id_re.search(href)
+    return match.group(1) if match else None
+
+
+def card_for(site: HtmlSite, link: Tag, ext_id: str) -> Tag:
+    node = link
+    while node.parent is not None and node.parent.name not in ("body", "html"):
+        ids = {
+            listing_id(site, a["href"])
+            for a in node.parent.find_all("a", href=True)
+        } - {None}
+        if len(ids) > 1:
+            break
+        node = node.parent
+    return node
+
+
+def card_image(site: HtmlSite, card: Tag) -> str | None:
+    for img in card.find_all("img"):
+        for attr in ("data-src", "data-original", "src"):
+            value = img.get(attr)
+            if value and not value.startswith("data:") and not value.endswith(".svg"):
+                return urljoin(site.base, value)
+    return None
+
+
+def card_title(card: Tag, link: Tag) -> str:
+    for candidate in (
+        link.get("title"),
+        link.get("aria-label"),
+        link.get_text(" ", strip=True),
+        *(img.get("alt") for img in card.find_all("img")),
+    ):
+        if candidate and len(candidate) > 8:
+            return PHOTO_SUFFIX_RE.sub("", candidate)
+    return ""
+
+
+def card_description(text: str) -> str:
+    """The longest text run of the card is usually its description paragraph."""
+    longest = max(text.split(" | "), key=len, default="")
+    return longest if len(longest) > 60 else ""
+
+
+def parse_page(site: HtmlSite, html: str) -> list[dict]:
+    soup = BeautifulSoup(html, "html.parser")
+    seen: set[str] = set()
+    found = []
+    for link in soup.find_all("a", href=True):
+        ext_id = listing_id(site, link["href"])
+        if not ext_id or ext_id in seen:
+            continue
+        seen.add(ext_id)
+        card = card_for(site, link, ext_id)
+        text = card.get_text(" | ", strip=True)
+        url = urljoin(site.base, link["href"])
+        found.append(
+            make_listing(
+                site.name,
+                ext_id,
+                url,
+                price=parse_price(text),
+                postal_code=find_postal(text, link["href"]),
+                area=parse_area(text),
+                rooms=parse_rooms(text),
+                title=card_title(card, link),
+                description=card_description(text),
+                image=card_image(site, card),
+            )
+        )
+    return found
+
+
+def collector(site: HtmlSite):
+    def collect(criteria: Criteria) -> list[dict]:
+        found = []
+        for url in site.pages(criteria):
+            found.extend(parse_page(site, fetch_html(url)))
+        return found
+
+    return collect
+
+
+SITES = [
+    HtmlSite(
+        name="century21",
+        base="https://www.century21.fr",
+        pages=lambda c: [
+            "https://www.century21.fr/annonces/f/location-appartement/v-paris/"
+            f"s-0-/st-0-/b-{c.min_rent}-{c.max_rent}/"
+        ],
+        id_re=re.compile(r"/trouver_logement/detail/(\d+)"),
+    ),
+    HtmlSite(
+        name="locservice",
+        base="https://www.locservice.fr",
+        pages=lambda c: ["https://www.locservice.fr/paris-75/location-appartement.html"],
+        id_re=re.compile(r"/paris-75/location-appartement-paris-\d+/(\d+)"),
+    ),
+    HtmlSite(
+        name="paruvendu",
+        base="https://www.paruvendu.fr",
+        pages=lambda c: [
+            "https://www.paruvendu.fr/immobilier/recherche/location/appartement/paris-75/"
+            f"?rechpv=1&tt=5&tbApp=1&px1={c.max_rent}&lo=75" + (f"&p={page}" if page > 1 else "")
+            for page in (1, 2)
+        ],
+        id_re=re.compile(r"/immobilier/location/appartement/(\d+)[A-Z0-9]*"),
+    ),
+    HtmlSite(
+        name="entreparticuliers",
+        base="https://www.entreparticuliers.com",
+        pages=lambda c: [
+            "https://www.entreparticuliers.com/annonces-immobilieres/location/appartement/paris-75"
+            f"?prixMax={c.max_rent}" + (f"&page={page}" if page > 1 else "")
+            for page in (1, 2)
+        ],
+        id_re=re.compile(r"/annonces-immobilieres/appartement/location/[^?#]*/ref-(\d+)"),
+    ),
+    HtmlSite(
+        name="lesiteimmo",
+        base="https://www.lesiteimmo.com",
+        pages=lambda c: ["https://www.lesiteimmo.com/louer/appartement/paris-75"],
+        id_re=re.compile(r"/louer/appartement[^/]*/paris-\d+-\d+/(\d+)"),
+    ),
+]
