@@ -10,7 +10,7 @@
   <header class="mast">
     <p class="kicker">Paris intramuros · location · appartement</p>
     <h1>Jusqu’à {{ max_rent }}&nbsp;€</h1>
-    <p class="lede">{{ total }} annonce{% if total != 1 %}s{% endif %} qui matchent tes critères. Une alerte ntfy part à chaque nouvelle offre.</p>
+    <p class="lede">{{ total }} annonce{% if total != 1 %}s{% endif %} qui matchent tes critères, sur {{ sites }} sites. Une alerte ntfy part à chaque nouvelle offre.</p>
   </header>
 
   <main>
@@ -40,12 +40,16 @@
               {% if item.rooms %}<span>{{ item.rooms }}</span>{% endif %}
               {% if item.surface %}<span>{{ item.surface }}</span>{% endif %}
               {% if item.postal_code %}<span>{{ item.postal_code }}</span>{% endif %}
-              <span>{{ item.source }}</span>
             </p>
             {% if item.description %}
             <p class="desc">{{ item.description }}</p>
             {% endif %}
-            <a class="open" href="{{ item.url }}" target="_blank" rel="noopener noreferrer">Ouvrir l’annonce</a>
+            <p class="sources">
+              <a class="open" href="{{ item.url }}" target="_blank" rel="noopener noreferrer">Voir sur {{ item.source | site }}</a>
+              {% for other in item.also %}
+              <a href="{{ other.url }}" target="_blank" rel="noopener noreferrer">{{ other.source | site }}</a>
+              {% endfor %}
+            </p>
           </div>
         </article>
       </li>
