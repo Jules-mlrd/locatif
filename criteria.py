@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from dotenv import load_dotenv
 
-POSTAL_RE = re.compile(r"\b75(0[1-9]|1[0-9]|20)\b")
+POSTAL_RE = re.compile(r"\b(750(0[1-9]|1[0-9]|20)|75116)\b")
 PARIS_ARRON_RE = re.compile(r"paris\s*(1er|[1-9]e|1[0-9]e|20e)\b", re.I)
 
 
@@ -23,8 +23,8 @@ class Criteria:
     def from_env(cls) -> "Criteria":
         load_dotenv()
         return cls(
-            min_rent=int(os.getenv("MIN_RENT", "0")),
-            max_rent=int(os.getenv("MAX_RENT", "1050")),
+            min_rent=int(os.getenv("MIN_RENT") or "0"),
+            max_rent=int(os.getenv("MAX_RENT") or "1050"),
         )
 
 

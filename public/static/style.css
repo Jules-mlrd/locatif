@@ -54,23 +54,6 @@ h1 {
   font-size: 1.05rem;
 }
 
-.ntfy {
-  margin-top: 1.4rem;
-  padding: 1rem 1.1rem;
-  border: 1px solid var(--line);
-  background: var(--paper);
-}
-
-.ntfy p { margin: 0; font-family: ui-sans-serif, system-ui, sans-serif; font-size: 0.92rem; }
-.ntfy code {
-  display: inline-block;
-  margin: 0.45rem 0 0.35rem;
-  padding: 0.2rem 0.45rem;
-  background: #efe6d8;
-  font-size: 0.95rem;
-}
-.hint { color: var(--muted); font-size: 0.8rem !important; }
-
 .empty {
   margin: 2rem 0 4rem;
   padding: 1.2rem;
