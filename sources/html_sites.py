@@ -147,7 +147,8 @@ def collector(site: HtmlSite):
 
 
 # Figaro Immobilier, Meilleurs Agents and Leboncoin answer 403 (bot wall) to a
-# plain GET, so they are not listed here.
+# plain GET, so they are not listed here. Leboncoin comes in through its alert
+# e-mails instead, see leboncoin_mail.py.
 SITES = [
     HtmlSite(
         name="century21",

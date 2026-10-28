@@ -14,7 +14,8 @@ from concurrent.futures import ThreadPoolExecutor
 from sources.common import fetch_html, find_furnished
 
 # Bien'ici pages are rendered in the browser; its API already gives isFurnished.
-SKIP_SOURCES = {"bienici"}
+# Leboncoin pages are behind a bot wall: only its alert mails are read.
+SKIP_SOURCES = {"bienici", "leboncoin"}
 PAGES_PER_SITE = 8
 PAUSE = 1.0  # seconds between two pages of the same site
 

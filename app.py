@@ -27,6 +27,7 @@ SITE_NAMES = {
     "paruvendu": "ParuVendu",
     "entreparticuliers": "EntreParticuliers",
     "lesiteimmo": "LeSiteImmo",
+    "leboncoin": "Leboncoin",
 }
 
 # Assets live in public/ so Vercel serves them from its CDN; Flask serves the
