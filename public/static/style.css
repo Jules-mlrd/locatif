@@ -22,7 +22,7 @@ body {
 }
 
 .mast, main {
-  width: min(72rem, calc(100% - 2rem));
+  width: min(90rem, calc(100% - 2rem));
   margin: 0 auto;
 }
 
@@ -61,12 +61,142 @@ h1 {
   border: 1px dashed var(--line);
 }
 
+.board {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem 1.4rem;
+  margin-bottom: 4rem;
+}
+
 .feed {
   list-style: none;
-  margin: 0 0 4rem;
+  margin: 0;
   padding: 0;
   display: grid;
   gap: 1.1rem;
+}
+
+.feed li:hover article { border-color: var(--accent); }
+
+.feed li.flash article { animation: flash 1.6s ease-out; }
+
+@keyframes flash {
+  from { outline: 3px solid var(--accent); outline-offset: 2px; }
+  to { outline: 3px solid transparent; outline-offset: 2px; }
+}
+
+/* Sort and filter bar, only useful once board.js runs. */
+.tools {
+  display: none;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.7rem 1rem;
+  padding: 0.8rem;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}
+
+.js .tools { display: flex; }
+
+.tools label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.tools select,
+.tools input,
+.tools button {
+  min-height: 2.4rem;
+  padding: 0.3rem 0.55rem;
+  font: inherit;
+  font-size: 1rem;
+  color: var(--ink);
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 0;
+}
+
+.tools input { width: 7rem; }
+
+.tools button {
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+
+.tools button:hover { border-color: var(--accent); }
+
+.count {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.7rem;
+  margin: 0 0 0 auto;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.map-pane { display: none; }
+.js .map-pane { display: block; }
+.map-hidden .map-pane { display: none; }
+
+#map {
+  height: 18rem;
+  background: #e7ddd0;
+  border: 1px solid var(--line);
+}
+
+/* Soften OpenStreetMap's colours to the page's warm greys. */
+#map .leaflet-tile-pane { filter: grayscale(0.85) sepia(0.12) contrast(0.95) brightness(1.03); }
+
+.map-note {
+  margin: 0.4rem 0 0;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.arr-bubble {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(181, 68, 27, 0.16);
+  border: 1.5px solid var(--accent);
+  color: var(--accent-dark);
+  font: 650 0.8rem/1 ui-sans-serif, system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.arr-bubble.is-active {
+  background: var(--accent);
+  color: #fff;
+}
+
+.leaflet-popup-content {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0.7rem 0.9rem;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.82rem;
+}
+
+.leaflet-popup-content strong { font-size: 1.05rem; }
+.pop-where, .pop-facts { color: var(--muted); }
+
+/* Wide screens: list on the left, map pinned on the right. */
+@media (min-width: 1100px) {
+  .board { grid-template-columns: minmax(0, 1fr) minmax(24rem, 40%); align-items: start; }
+  .tools { grid-column: 1 / -1; }
+  .feed { grid-column: 1; grid-row: 2; }
+  .js .map-pane,
+  .js .map-hidden .map-pane { display: block; grid-column: 2; grid-row: 2; position: sticky; top: 1rem; }
+  #map { height: calc(100vh - 5rem); }
+  [data-map-toggle] { display: none; }
+  .no-map .board { grid-template-columns: minmax(0, 1fr); }
 }
 
 article {
@@ -172,6 +302,9 @@ h2 a {
 a { color: var(--accent-dark); }
 
 @media (max-width: 720px) {
+  .js .tools { display: grid; grid-template-columns: 1fr 1fr; }
+  .tools select, .tools input { width: 100%; }
+  .count { grid-column: 1 / -1; margin: 0; }
   article { grid-template-columns: 1fr; }
   .photo img { aspect-ratio: 16 / 9; }
 }

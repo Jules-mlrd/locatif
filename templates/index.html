@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Locatif — Paris intramuros</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
@@ -13,13 +14,53 @@
     <p class="lede">{{ total }} annonce{% if total != 1 %}s{% endif %} qui matchent tes critères, sur {{ sites }} sites. Une alerte ntfy part à chaque nouvelle offre.</p>
   </header>
 
-  <main>
+  <main class="board">
     {% if not listings %}
     <p class="empty">Aucune annonce en base pour l’instant. La veille passe toutes les 15 minutes quand le PC est allumé.</p>
     {% else %}
+    <form class="tools" data-total="{{ total }}">
+      <label>Trier
+        <select name="tri">
+          <option value="recent">Plus récentes</option>
+          <option value="prix">Loyer croissant</option>
+          <option value="prix-desc">Loyer décroissant</option>
+          <option value="surface">Plus grandes</option>
+          <option value="m2">Prix au m² le plus bas</option>
+          <option value="pieces">Plus de pièces</option>
+        </select>
+      </label>
+      <label>Arrondissement
+        <select name="arr">
+          <option value="">Tous</option>
+          {% for n in range(1, 21) %}<option value="{{ n }}">{{ n }}{{ "er" if n == 1 else "e" }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Surface min
+        <input name="surface" type="number" inputmode="numeric" min="0" step="1" placeholder="m²">
+      </label>
+      <label>Loyer max
+        <input name="prix" type="number" inputmode="numeric" min="0" step="10" placeholder="{{ max_rent }} €">
+      </label>
+      <p class="count">
+        <span data-count>{{ total }} annonces</span>
+        <button type="button" data-reset hidden>Réinitialiser</button>
+        <button type="button" data-map-toggle>Carte</button>
+      </p>
+    </form>
+
+    <section class="map-pane" aria-label="Carte des annonces">
+      <div id="map"></div>
+      <p class="map-note">Points : position donnée par le site (Bien’ici, Orpi), à ~50 m près. Pastilles : nombre d’annonces par arrondissement, clique pour filtrer.</p>
+    </section>
+
     <ol class="feed">
       {% for item in listings %}
-      <li>
+      <li id="{{ item.id }}" data-seen="{{ item.seen_ts }}"
+          {%- if item.price %} data-price="{{ item.price }}"{% endif %}
+          {%- if item.area %} data-area="{{ item.area }}"{% endif %}
+          {%- if item.rooms_n %} data-rooms="{{ item.rooms_n }}"{% endif %}
+          {%- if item.arr %} data-arr="{{ item.arr }}"{% endif %}
+          {%- if item.lat and item.lng %} data-lat="{{ item.lat }}" data-lng="{{ item.lng }}"{% endif %}>
         <article>
           {% if item.image %}
           <a class="photo" href="{{ item.url }}" target="_blank" rel="noopener noreferrer">
@@ -39,6 +80,7 @@
             <p class="facts">
               {% if item.rooms %}<span>{{ item.rooms }}</span>{% endif %}
               {% if item.surface %}<span>{{ item.surface }}</span>{% endif %}
+              {% if item.price and item.area %}<span>{{ (item.price / item.area) | round | int }}&nbsp;€/m²</span>{% endif %}
               {% if item.postal_code %}<span>{{ item.postal_code }}</span>{% endif %}
             </p>
             {% if item.description %}
@@ -57,5 +99,8 @@
     </ol>
     {% endif %}
   </main>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+  <script src="{{ url_for('static', filename='board.js') }}"></script>
 </body>
 </html>

@@ -119,6 +119,8 @@ def make_listing(
     title: str | None = None,
     description: str | None = None,
     image: str | None = None,
+    lat: float | None = None,
+    lng: float | None = None,
 ) -> dict[str, Any]:
     location = paris_label(postal_code)
     return {
@@ -134,4 +136,6 @@ def make_listing(
         "postal_code": postal_code,
         "image": image,
         "source": source,
+        "lat": lat,
+        "lng": lng,
     }
