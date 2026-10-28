@@ -115,13 +115,21 @@ def parse_page(site: HtmlSite, html: str) -> list[dict]:
 def collector(site: HtmlSite):
     def collect(criteria: Criteria) -> list[dict]:
         found = []
+        seen: set[str] = set()
         for url in site.pages(criteria):
-            found.extend(parse_page(site, fetch_html(url)))
+            page_listings = parse_page(site, fetch_html(url))
+            new_listings = [item for item in page_listings if item["id"] not in seen]
+            if not new_listings:
+                break
+            seen.update(item["id"] for item in new_listings)
+            found.extend(new_listings)
         return found
 
     return collect
 
 
+# Figaro Immobilier, Meilleurs Agents and Leboncoin answer 403 (bot wall) to a
+# plain GET, so they are not listed here.
 SITES = [
     HtmlSite(
         name="century21",
@@ -144,7 +152,7 @@ SITES = [
         pages=lambda c: [
             "https://www.paruvendu.fr/immobilier/recherche/location/appartement/paris-75/"
             f"?rechpv=1&tt=5&tbApp=1&px1={c.max_rent}&lo=75" + (f"&p={page}" if page > 1 else "")
-            for page in (1, 2)
+            for page in range(1, 11)
         ],
         id_re=re.compile(r"/immobilier/location/appartement/(\d+)[A-Z0-9]*"),
     ),
@@ -154,7 +162,7 @@ SITES = [
         pages=lambda c: [
             "https://www.entreparticuliers.com/annonces-immobilieres/location/appartement/paris-75"
             f"?prixMax={c.max_rent}" + (f"&page={page}" if page > 1 else "")
-            for page in (1, 2)
+            for page in range(1, 11)
         ],
         id_re=re.compile(r"/annonces-immobilieres/appartement/location/[^?#]*/ref-(\d+)"),
     ),
@@ -163,5 +171,15 @@ SITES = [
         base="https://www.lesiteimmo.com",
         pages=lambda c: ["https://www.lesiteimmo.com/louer/appartement/paris-75"],
         id_re=re.compile(r"/louer/appartement[^/]*/paris-\d+-\d+/(\d+)"),
+    ),
+    HtmlSite(
+        name="orpi",
+        base="https://www.orpi.com",
+        pages=lambda c: [
+            "https://www.orpi.com/location-immobiliere-paris-metropole/louer-appartement/"
+            + (f"?page={page}" if page > 1 else "")
+            for page in range(1, 4)
+        ],
+        id_re=re.compile(r"/annonce-location-appartement-[^/]+-([0-9a-f-]{36})/"),
     ),
 ]

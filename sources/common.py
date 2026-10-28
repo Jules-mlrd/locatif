@@ -27,6 +27,10 @@ AREA_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*m(?:²|2)?(?:\s*\|\s*2)?(?![a-zé])",
 ROOMS_RE = re.compile(r"(\d+)\s*pi[eè]ces?", re.I)
 TYPE_ROOMS_RE = re.compile(r"\b[TF](\d)\b")
 COLOC_RE = re.compile(r"\bcoloc(?:ation)?\b", re.I)
+# Suburbs named on cards without a Paris postcode: "NEUILLY SUR SEINE 92", "93400".
+OUTSIDE_PARIS_RE = re.compile(
+    r"\b(?:7[78]|9[1-5])\d{3}\b|\b[A-Z][A-Z' -]{2,} (?:7[78]|9[1-5])\b(?!\s*(?:m\b|m²|m2|€|,\d))"
+)
 
 
 def fetch(url: str, *, timeout: int = 30) -> requests.Response:

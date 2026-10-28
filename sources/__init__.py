@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from criteria import Criteria, rent_in_budget
 from sources import aviv, bienici, html_sites, pap
-from sources.common import COLOC_RE
+from sources.common import COLOC_RE, OUTSIDE_PARIS_RE
 
 Collector = Callable[[Criteria], list[dict]]
 
@@ -23,12 +23,19 @@ SOURCES: dict[str, Collector] = {
 def matches(listing: dict, criteria: Criteria) -> bool:
     if not rent_in_budget(listing.get("price"), criteria):
         return False
-    if criteria.intramuros_only and not listing.get("postal_code"):
-        return False
-    if not criteria.include_colocation:
-        text = f"{listing.get('title') or ''} {listing.get('description') or ''}"
-        if COLOC_RE.search(text):
+    text = f"{listing.get('title') or ''} {listing.get('description') or ''}"
+    # Search URLs are all scoped to Paris. Some portals omit the postcode in
+    # their result cards; keep those candidates instead of losing valid homes,
+    # unless the card names a suburb (Century 21 mixes in Neuilly, Saint-Ouen...).
+    # When a postcode is present, still enforce Paris intramuros strictly.
+    if criteria.intramuros_only:
+        postal_code = listing.get("postal_code")
+        if postal_code and not postal_code.startswith(("750", "75116")):
             return False
+        if not postal_code and OUTSIDE_PARIS_RE.search(text):
+            return False
+    if not criteria.include_colocation and COLOC_RE.search(text):
+        return False
     return True
 
 

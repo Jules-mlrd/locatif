@@ -21,36 +21,42 @@ def ad_url(ad: dict) -> str:
 
 
 def collect(criteria: Criteria) -> list[dict]:
-    filters = {
-        "size": 100,
-        "from": 0,
-        "page": 1,
-        "filterType": "rent",
-        "propertyType": ["flat"],
-        "maxPrice": criteria.max_rent,
-        "onTheMarket": [True],
-        "sortBy": "publicationDate",
-        "sortOrder": "desc",
-        "zoneIdsByTypes": {"zoneIds": [PARIS_ZONE]},
-    }
-    if criteria.min_rent:
-        filters["minPrice"] = criteria.min_rent
-    payload = fetch(SEARCH_URL + quote(json.dumps(filters))).json()
     found = []
-    for ad in payload.get("realEstateAds", []):
-        photos = ad.get("photos") or []
-        found.append(
-            make_listing(
-                "bienici",
-                ad["id"],
-                ad_url(ad),
-                price=round(ad["price"]) if ad.get("price") else None,
-                postal_code=find_postal(ad.get("postalCode"), ad.get("city")),
-                area=ad.get("surfaceArea"),
-                rooms=ad.get("roomsQuantity"),
-                title=ad.get("title"),
-                description=ad.get("description"),
-                image=photos[0].get("url") if photos else None,
+    page_size = 100
+    # Bien'ici uses `from` as an offset. Continue until the final partial page
+    # instead of silently stopping after the first 100 recent results.
+    for offset in range(0, 500, page_size):
+        filters = {
+            "size": page_size,
+            "from": offset,
+            "page": offset // page_size + 1,
+            "filterType": "rent",
+            "propertyType": ["flat"],
+            "maxPrice": criteria.max_rent,
+            "onTheMarket": [True],
+            "sortBy": "publicationDate",
+            "sortOrder": "desc",
+            "zoneIdsByTypes": {"zoneIds": [PARIS_ZONE]},
+        }
+        if criteria.min_rent:
+            filters["minPrice"] = criteria.min_rent
+        ads = fetch(SEARCH_URL + quote(json.dumps(filters))).json().get("realEstateAds", [])
+        for ad in ads:
+            photos = ad.get("photos") or []
+            found.append(
+                make_listing(
+                    "bienici",
+                    ad["id"],
+                    ad_url(ad),
+                    price=round(ad["price"]) if ad.get("price") else None,
+                    postal_code=find_postal(ad.get("postalCode"), ad.get("city")),
+                    area=ad.get("surfaceArea"),
+                    rooms=ad.get("roomsQuantity"),
+                    title=ad.get("title"),
+                    description=ad.get("description"),
+                    image=photos[0].get("url") if photos else None,
+                )
             )
-        )
+        if len(ads) < page_size:
+            break
     return found

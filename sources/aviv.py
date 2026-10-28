@@ -60,11 +60,14 @@ def parse_page(site: str, html: str) -> list[dict]:
     return found
 
 
-def collector(site: str, pages: int = 3):
+def collector(site: str, pages: int = 10):
     def collect(criteria: Criteria) -> list[dict]:
         found = []
         for page in range(1, pages + 1):
-            found.extend(parse_page(site, fetch_html(search_url(site, criteria, page))))
+            page_listings = parse_page(site, fetch_html(search_url(site, criteria, page)))
+            if not page_listings:
+                break
+            found.extend(page_listings)
         return found
 
     return collect
