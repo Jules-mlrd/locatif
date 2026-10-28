@@ -27,6 +27,23 @@ AREA_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*m(?:²|2)?(?:\s*\|\s*2)?(?![a-zé])",
 ROOMS_RE = re.compile(r"(\d+)\s*pi[eè]ces?", re.I)
 TYPE_ROOMS_RE = re.compile(r"\b[TF](\d)\b")
 COLOC_RE = re.compile(r"\bcoloc(?:ation)?\b", re.I)
+# Furnished or not, read from the ad text. "Meuble" without an accent is also the
+# noun (furniture), so it only counts right after a kind of home.
+FURNISHED_RE = re.compile(
+    r"\bmeublée?s?\b|\b(?:studio|studette|appartement|appart|logement|location|chambre|"
+    r"[TF]\d|pi[eè]ces?)\s+meubles?\b|\bfurnished\b|\bbail\s+mobilit[ée]\b",
+    re.I,
+)
+UNFURNISHED_RE = re.compile(
+    r"\bnon[\s-]*meubl[ée]?e?s?\b|\bunfurnished\b|"
+    r"\b(?:location|logement|appartement|studio|bail|lou[ée]e?|louer)\s+(?:nue?|vide)s?\b",
+    re.I,
+)
+# "meublé ou vide", "vide ou meublé": the landlord lets the tenant choose.
+EITHER_RE = re.compile(
+    r"meubl[ée]e?\s+ou\s+(?:non[\s-]*meubl|vide|nu)|(?:vide|nue?|non[\s-]*meubl[ée]e?)\s+ou\s+meubl",
+    re.I,
+)
 # Suburbs named on cards without a Paris postcode: "NEUILLY SUR SEINE 92", "93400".
 OUTSIDE_PARIS_RE = re.compile(
     r"\b(?:7[78]|9[1-5])\d{3}\b|\b[A-Z][A-Z' -]{2,} (?:7[78]|9[1-5])\b(?!\s*(?:m\b|m²|m2|€|,\d))"
@@ -107,6 +124,18 @@ def paris_label(postal_code: str | None) -> str | None:
     return f"Paris {number}{'er' if number == 1 else 'e'}"
 
 
+def find_furnished(*texts: str | None) -> bool | None:
+    """True for furnished, False for unfurnished, None when the ad does not say."""
+    text = " ".join(t for t in texts if t)
+    if EITHER_RE.search(text):
+        return None
+    if UNFURNISHED_RE.search(text):
+        return False
+    if FURNISHED_RE.search(text):
+        return True
+    return None
+
+
 def make_listing(
     source: str,
     ext_id: str,
@@ -121,8 +150,11 @@ def make_listing(
     image: str | None = None,
     lat: float | None = None,
     lng: float | None = None,
+    furnished: bool | None = None,
 ) -> dict[str, Any]:
     location = paris_label(postal_code)
+    if furnished is None:
+        furnished = find_furnished(title, description)
     return {
         "id": f"{source}-{ext_id}",
         "url": url,
@@ -138,4 +170,5 @@ def make_listing(
         "source": source,
         "lat": lat,
         "lng": lng,
+        "furnished": furnished,
     }

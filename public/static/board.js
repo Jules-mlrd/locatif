@@ -19,6 +19,7 @@
       ppm: price && area ? price / area : null,
       rooms: num(d.rooms),
       arr: num(d.arr),
+      furnished: d.furnished || "nc",
       lat: num(d.lat),
       lng: num(d.lng),
       marker: null,
@@ -34,13 +35,14 @@
     m2: [(i) => i.ppm, 1],
     pieces: [(i) => i.rooms, -1],
   };
-  const FIELDS = ["tri", "arr", "surface", "prix"];
+  const FIELDS = ["tri", "arr", "meuble", "surface", "prix"];
 
   function readForm() {
     const data = new FormData(form);
     return {
       tri: SORTS[data.get("tri")] ? data.get("tri") : "recent",
       arr: num(data.get("arr")),
+      meuble: data.get("meuble") || null,
       surface: num(data.get("surface")),
       prix: num(data.get("prix")),
     };
@@ -48,6 +50,7 @@
 
   function keep(item, state) {
     if (state.arr && item.arr !== state.arr) return false;
+    if (state.meuble && item.furnished !== state.meuble) return false;
     // Unknown surface stays visible: better a false hit than a missed flat.
     if (state.surface && item.area !== null && item.area < state.surface) return false;
     if (state.prix && item.price !== null && item.price > state.prix) return false;
@@ -82,7 +85,7 @@
 
     const n = visible.length;
     count.textContent = `${n} annonce${n > 1 ? "s" : ""}${n === total ? "" : ` sur ${total}`}`;
-    const filtered = state.arr || state.surface || state.prix;
+    const filtered = state.arr || state.meuble || state.surface || state.prix;
     reset.hidden = !filtered && state.tri === "recent";
 
     const params = new URLSearchParams();
@@ -207,6 +210,12 @@
   });
 
   // ---- Controls ---------------------------------------------------------
+  // How many listings each furnished option holds, e.g. "Meublé (212)".
+  for (const option of form.elements.meuble.options) {
+    if (!option.value) continue;
+    const n = items.filter((i) => i.furnished === option.value).length;
+    option.textContent += ` (${n})`;
+  }
   const params = new URLSearchParams(location.search);
   for (const name of FIELDS) {
     if (params.has(name)) form.elements[name].value = params.get(name);

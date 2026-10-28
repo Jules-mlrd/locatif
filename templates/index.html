@@ -35,6 +35,14 @@
           {% for n in range(1, 21) %}<option value="{{ n }}">{{ n }}{{ "er" if n == 1 else "e" }}</option>{% endfor %}
         </select>
       </label>
+      <label>Meublé
+        <select name="meuble">
+          <option value="">Tous</option>
+          <option value="oui">Meublé</option>
+          <option value="non">Non meublé</option>
+          <option value="nc">Non précisé</option>
+        </select>
+      </label>
       <label>Surface min
         <input name="surface" type="number" inputmode="numeric" min="0" step="1" placeholder="m²">
       </label>
@@ -60,6 +68,7 @@
           {%- if item.area %} data-area="{{ item.area }}"{% endif %}
           {%- if item.rooms_n %} data-rooms="{{ item.rooms_n }}"{% endif %}
           {%- if item.arr %} data-arr="{{ item.arr }}"{% endif %}
+          {%- if item.furnished is not none %} data-furnished="{{ 'oui' if item.furnished else 'non' }}"{% endif %}
           {%- if item.lat and item.lng %} data-lat="{{ item.lat }}" data-lng="{{ item.lng }}"{% endif %}>
         <article>
           {% if item.image %}
@@ -78,6 +87,7 @@
               </a>
             </h2>
             <p class="facts">
+              {% if item.furnished is not none %}<span class="furnished">{{ "Meublé" if item.furnished else "Non meublé" }}</span>{% endif %}
               {% if item.rooms %}<span>{{ item.rooms }}</span>{% endif %}
               {% if item.surface %}<span>{{ item.surface }}</span>{% endif %}
               {% if item.price and item.area %}<span>{{ (item.price / item.area) | round | int }}&nbsp;€/m²</span>{% endif %}

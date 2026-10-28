@@ -42,6 +42,10 @@ def send_ntfy(
     response.raise_for_status()
 
 
+def furnished_label(item: dict) -> str | None:
+    return {True: "meublé", False: "non meublé"}.get(item.get("furnished"))
+
+
 def notify_new_listings(listings: list[dict], site_url: str | None = None) -> None:
     if not listings:
         return
@@ -49,6 +53,8 @@ def notify_new_listings(listings: list[dict], site_url: str | None = None) -> No
         item = listings[0]
         price = f"{item.get('price')} €" if item.get("price") else "prix n/c"
         bits = [item.get("location") or "Paris", price]
+        if furnished_label(item):
+            bits.append(furnished_label(item))
         if item.get("surface"):
             bits.append(str(item["surface"]))
         if item.get("rooms"):
@@ -65,7 +71,10 @@ def notify_new_listings(listings: list[dict], site_url: str | None = None) -> No
     lines = []
     for item in listings[:8]:
         price = f"{item.get('price')}€" if item.get("price") else "?"
-        lines.append(f"{price} — {item.get('location') or item.get('title') or 'Paris'}")
+        line = f"{price} — {item.get('location') or item.get('title') or 'Paris'}"
+        if furnished_label(item):
+            line += f" · {furnished_label(item)}"
+        lines.append(line)
     extra = len(listings) - len(lines)
     if extra > 0:
         lines.append(f"+ {extra} autre(s)")

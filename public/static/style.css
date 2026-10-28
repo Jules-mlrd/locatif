@@ -261,6 +261,12 @@ h2 a {
   padding: 0.12rem 0.45rem;
 }
 
+.facts .furnished {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
+}
+
 .desc {
   margin: 0 0 0.8rem;
   color: var(--muted);

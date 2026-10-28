@@ -18,6 +18,7 @@ from bs4 import BeautifulSoup, Tag
 from criteria import Criteria
 from sources.common import (
     fetch_html,
+    find_furnished,
     find_postal,
     make_listing,
     parse_area,
@@ -122,6 +123,7 @@ def parse_page(site: HtmlSite, html: str) -> list[dict]:
                 title=card_title(card, link),
                 description=card_description(text),
                 image=card_image(site, card),
+                furnished=find_furnished(text, link["href"].replace("-", " ")),
                 **card_coords(card),
             )
         )

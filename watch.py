@@ -16,7 +16,8 @@ from dotenv import load_dotenv
 from criteria import Criteria
 from notify import notify_new_listings
 from sources import SOURCES, collect_all
-from store import connect, list_unnotified, mark_notified, upsert_listing
+from sources.details import fill_furnished
+from store import connect, list_unnotified, mark_notified, needs_details, upsert_listing
 
 
 def run_once(
@@ -26,6 +27,9 @@ def run_once(
     results, errors = collect_all(criteria, only)
     new_total = 0
     with connect() as conn:
+        # Furnished or not: read the listing's page when its card did not say.
+        everything = [item for items in results.values() for item in items]
+        read = fill_furnished(needs_details(conn, everything))
         for name, listings in results.items():
             counts = Counter(upsert_listing(conn, listing) for listing in listings)
             new_total += counts["new"]
@@ -35,7 +39,7 @@ def run_once(
             )
         for name, exc in errors.items():
             print(f"  {name:<18} ÉCHEC {type(exc).__name__}: {exc}"[:300])
-        print(f"{new_total} nouvelle(s) au total.")
+        print(f"{new_total} nouvelle(s) au total, {read} page(s) d'annonce lue(s) pour meublé / non meublé.")
 
         # Alert from the notified flag, not from this run's inserts: a failed
         # send leaves the rows pending and the next run retries them.

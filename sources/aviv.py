@@ -6,7 +6,7 @@ import json
 import re
 
 from criteria import Criteria
-from sources.common import fetch_html, find_postal, make_listing, parse_rooms
+from sources.common import fetch_html, find_furnished, find_postal, make_listing, parse_rooms
 
 FETCHER_RE = re.compile(
     r'window\["__UFRN_FETCHER__"\]=JSON\.parse\((".*?")\);</script>', re.S
@@ -43,6 +43,7 @@ def parse_page(site: str, html: str) -> list[dict]:
         address = (item.get("location") or {}).get("address") or {}
         images = (item.get("gallery") or {}).get("images") or []
         price = raw.get("price")
+        text = item.get("mainDescription") or {}
         found.append(
             make_listing(
                 site,
@@ -53,8 +54,14 @@ def parse_page(site: str, html: str) -> list[dict]:
                 area=(raw.get("surface") or {}).get("main"),
                 rooms=raw.get("nbroom") or parse_rooms(" ".join(facts.get("keyfacts") or [])),
                 title=facts.get("title"),
-                description=(item.get("mainDescription") or {}).get("description"),
+                description=text.get("description"),
                 image=images[0].get("url") if images else None,
+                furnished=find_furnished(
+                    facts.get("title"),
+                    text.get("headline"),
+                    " ".join(facts.get("keyfacts") or []),
+                    text.get("description"),
+                ),
             )
         )
     return found
