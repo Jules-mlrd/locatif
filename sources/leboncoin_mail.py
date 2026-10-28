@@ -1,9 +1,9 @@
 """Leboncoin, read from its own alert e-mails.
 
 Leboncoin's pages sit behind a bot wall, so the watch never visits them. A search
-saved on Leboncoin sends its alerts to a mailbox kept for that purpose; this
-source reads Leboncoin's mails there (read-only, nothing is marked as read) and
-turns each ad card into a listing. Only what the mail shows is known: the ad
+saved on Leboncoin sends its alerts to the account's mailbox; this source reads
+only Leboncoin's mails there (read-only, nothing is marked as read) and turns
+each rental ad card into a listing. Only what the mail shows is known: the ad
 page itself is never opened.
 
 .env: LBC_IMAP_USER and LBC_IMAP_PASSWORD (a Gmail app password), optionally
@@ -40,16 +40,17 @@ from sources.common import (
 )
 from sources.html_sites import HtmlSite, card_description, card_image, card_title
 
-# Ad links, also inside a URL-encoded redirect: /ad/locations/2834567890,
-# older /locations/1234567890.htm.
+# Rental ad links, also inside a URL-encoded redirect: /ad/locations/2834567890,
+# older /locations/1234567890.htm. Other categories (a sofa at 150 € in a
+# newsletter) are not rentals and are left out.
 AD_RE = re.compile(
-    r"leboncoin\.fr(?:/|%2F|%252F)(?:ad(?:/|%2F|%252F))?[a-z_]+(?:/|%2F|%252F)(\d{8,12})\b",
+    r"leboncoin\.fr(?:/|%2F|%252F)(?:ad(?:/|%2F|%252F))?locations(?:/|%2F|%252F)(\d{8,12})\b",
     re.I,
 )
 SITE = HtmlSite(name="leboncoin", base="https://www.leboncoin.fr", pages=lambda c: [], id_re=AD_RE)
 CACHE = Path(__file__).resolve().parent.parent / "data" / "leboncoin_mail.json"
 # Bump when the parser changes so cached mails are read again.
-PARSER_VERSION = 1
+PARSER_VERSION = 2
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
 
