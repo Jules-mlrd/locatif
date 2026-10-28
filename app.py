@@ -20,6 +20,7 @@ SITE_NAMES = {
     "bienici": "Bien’ici",
     "seloger": "SeLoger",
     "logic-immo": "Logic-Immo",
+    "orpi": "Orpi",
     "century21": "Century 21",
     "locservice": "LocService",
     "paruvendu": "ParuVendu",

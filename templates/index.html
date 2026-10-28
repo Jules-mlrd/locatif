@@ -23,7 +23,7 @@
         <article>
           {% if item.image %}
           <a class="photo" href="{{ item.url }}" target="_blank" rel="noopener noreferrer">
-            <img src="{{ item.image }}" alt="">
+            <img src="{{ item.image }}" alt="" loading="lazy" decoding="async">
           </a>
           {% endif %}
           <div class="body">
