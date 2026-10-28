@@ -91,7 +91,8 @@ def upsert_listing(conn: psycopg.Connection, listing: dict[str, Any]) -> Upsert:
 
     params["dup_of"] = find_duplicate(conn, params)
     # A duplicate never triggers its own alert: the first copy already did.
-    params["notified"] = params["dup_of"] is not None
+    # Neither does a quiet listing (a Leboncoin page the user saved by hand).
+    params["notified"] = params["dup_of"] is not None or bool(listing.get("quiet"))
     columns = ("id", *FIELDS, "dup_of", "notified", "details_checked")
     conn.execute(
         f"""
