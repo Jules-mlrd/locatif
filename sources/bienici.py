@@ -20,6 +20,15 @@ def ad_url(ad: dict) -> str:
     return f"https://www.bienici.com/annonce/location/{city}/appartement/{rooms_slug}/{ad['id']}"
 
 
+def position(ad: dict) -> dict[str, float]:
+    """Map point, only when Bien'ici blurs it to a small disk (50-100 m)."""
+    blur = ad.get("blurInfo") or {}
+    point = ad.get("position") or (blur.get("position") if blur.get("type") == "disk" else None)
+    if not point or (blur.get("radius") or 0) > 500:
+        return {}
+    return {"lat": point["lat"], "lng": point["lon"]}
+
+
 def collect(criteria: Criteria) -> list[dict]:
     found = []
     page_size = 100
@@ -55,6 +64,7 @@ def collect(criteria: Criteria) -> list[dict]:
                     title=ad.get("title"),
                     description=ad.get("description"),
                     image=photos[0].get("url") if photos else None,
+                    **position(ad),
                 )
             )
         if len(ads) < page_size:

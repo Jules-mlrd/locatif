@@ -21,6 +21,8 @@ FIELDS = (
     "postal_code",
     "image",
     "source",
+    "lat",
+    "lng",
 )
 # Listings not seen on any site for this long drop off the board.
 BOARD_WINDOW = "7 days"
@@ -105,6 +107,8 @@ def list_listings(conn: psycopg.Connection) -> list[dict[str, Any]]:
     return conn.execute(
         f"""
         SELECT l.*,
+               coalesce(l.lat, (array_agg(d.lat) FILTER (WHERE d.lat IS NOT NULL))[1]) AS lat,
+               coalesce(l.lng, (array_agg(d.lng) FILTER (WHERE d.lat IS NOT NULL))[1]) AS lng,
                coalesce(
                    jsonb_agg(jsonb_build_object('source', d.source, 'url', d.url)
                              ORDER BY d.source) FILTER (WHERE d.id IS NOT NULL),

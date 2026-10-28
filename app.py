@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hmac
 import os
+import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -54,6 +55,17 @@ def require_password() -> Response | None:
     )
 
 
+def arrondissement(postal_code: str | None) -> int | None:
+    if not postal_code:
+        return None
+    return 16 if postal_code == "75116" else int(postal_code[-2:])
+
+
+def rooms_count(label: str | None) -> int | None:
+    match = re.match(r"\d+", label or "")
+    return int(match.group()) if match else None
+
+
 def format_seen(value: datetime | None) -> str:
     if not value:
         return ""
@@ -67,6 +79,10 @@ def index():
     sites = set()
     for row in rows:
         row["seen"] = format_seen(row.get("first_seen"))
+        # Raw values the board sorts, filters and maps on.
+        row["seen_ts"] = int(row["first_seen"].timestamp()) if row.get("first_seen") else 0
+        row["arr"] = arrondissement(row.get("postal_code"))
+        row["rooms_n"] = rooms_count(row.get("rooms"))
         sites.add(row["source"])
         sites.update(other["source"] for other in row["also"])
     return render_template(

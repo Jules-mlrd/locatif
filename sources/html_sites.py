@@ -26,6 +26,10 @@ from sources.common import (
 )
 
 
+# "latitude":48.83,"longitude":2.28 inside card attributes (Orpi).
+COORDS_RE = re.compile(
+    r'latitude"?\s*:\s*"?(4[89]\.\d+)"?\s*,\s*"?longitude"?\s*:\s*"?(2\.\d+)'
+)
 # Image alt texts often end with " — photo 1".
 PHOTO_SUFFIX_RE = re.compile(r"\s*[—-]\s*photo\s*\d*\s*$", re.I)
 
@@ -77,6 +81,17 @@ def card_title(card: Tag, link: Tag) -> str:
     return ""
 
 
+def card_coords(card: Tag) -> dict[str, float]:
+    match = COORDS_RE.search(str(card))
+    if not match:
+        return {}
+    lat, lng = float(match.group(1)), float(match.group(2))
+    # Ignore anything outside the Paris bounding box (agency address, map centre...).
+    if not (48.80 <= lat <= 48.91 and 2.22 <= lng <= 2.47):
+        return {}
+    return {"lat": lat, "lng": lng}
+
+
 def card_description(text: str) -> str:
     """The longest text run of the card is usually its description paragraph."""
     longest = max(text.split(" | "), key=len, default="")
@@ -107,6 +122,7 @@ def parse_page(site: HtmlSite, html: str) -> list[dict]:
                 title=card_title(card, link),
                 description=card_description(text),
                 image=card_image(site, card),
+                **card_coords(card),
             )
         )
     return found
