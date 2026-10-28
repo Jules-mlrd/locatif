@@ -6,7 +6,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
 from criteria import Criteria, rent_in_budget
-from sources import aviv, bienici, html_sites, leboncoin_mail, pap
+from sources import aviv, bienici, html_sites, leboncoin_mail, leboncoin_pages, pap
 from sources.common import COLOC_RE, OUTSIDE_PARIS_RE
 
 Collector = Callable[[Criteria], list[dict]]
@@ -18,6 +18,7 @@ SOURCES: dict[str, Collector] = {
     "logic-immo": aviv.collector("logic-immo"),
     **{site.name: html_sites.collector(site) for site in html_sites.SITES},
     "leboncoin": leboncoin_mail.collect,
+    "leboncoin-pages": leboncoin_pages.collect,
 }
 
 

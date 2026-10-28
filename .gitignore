@@ -1,5 +1,6 @@
 .env
 data/
+pages-leboncoin/
 _probe_pap.py
 __pycache__/
 .venv/
