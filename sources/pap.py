@@ -12,6 +12,7 @@ from search import RentSearch
 from sources.common import (
     clean,
     fetch_html,
+    find_furnished,
     find_postal,
     make_listing,
     parse_area,
@@ -62,6 +63,7 @@ def parse_listings(html: str, criteria: Criteria) -> list[dict]:
                 title=location,
                 description=description_el.get_text() if description_el else "",
                 image=img.get("src") if img else None,
+                furnished=find_furnished(href.replace("-", " "), card.get_text(" ")),
             )
         )
     return found

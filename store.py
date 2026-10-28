@@ -23,7 +23,11 @@ FIELDS = (
     "source",
     "lat",
     "lng",
+    "furnished",
 )
+# Values a run may not know (no position on this site, furnished read from the
+# detail page on an earlier run): an empty value never erases a known one.
+KEEP_IF_MISSING = {"lat", "lng", "furnished"}
 # Listings not seen on any site for this long drop off the board.
 BOARD_WINDOW = "7 days"
 
@@ -65,9 +69,21 @@ def find_duplicate(conn: psycopg.Connection, listing: dict[str, Any]) -> str | N
 def upsert_listing(conn: psycopg.Connection, listing: dict[str, Any]) -> Upsert:
     """Insert or refresh a listing. A new copy of a known flat is stored as a duplicate."""
     params = {"id": listing["id"], **{field: listing.get(field) for field in FIELDS}}
-    updates = ", ".join(f"{field} = %({field})s" for field in FIELDS)
+    params["details_checked"] = bool(listing.get("details_checked"))
+    updates = ", ".join(
+        f"{field} = coalesce(%({field})s, {field})"
+        if field in KEEP_IF_MISSING
+        else f"{field} = %({field})s"
+        for field in FIELDS
+    )
     known = conn.execute(
-        f"UPDATE listings SET {updates}, last_seen = now() WHERE id = %(id)s RETURNING id",
+        f"""
+        UPDATE listings
+        SET {updates}, details_checked = details_checked OR %(details_checked)s,
+            last_seen = now()
+        WHERE id = %(id)s
+        RETURNING id
+        """,
         params,
     ).fetchone()
     if known:
@@ -76,7 +92,7 @@ def upsert_listing(conn: psycopg.Connection, listing: dict[str, Any]) -> Upsert:
     params["dup_of"] = find_duplicate(conn, params)
     # A duplicate never triggers its own alert: the first copy already did.
     params["notified"] = params["dup_of"] is not None
-    columns = ("id", *FIELDS, "dup_of", "notified")
+    columns = ("id", *FIELDS, "dup_of", "notified", "details_checked")
     conn.execute(
         f"""
         INSERT INTO listings ({", ".join(columns)})
@@ -86,6 +102,25 @@ def upsert_listing(conn: psycopg.Connection, listing: dict[str, Any]) -> Upsert:
         params,
     )
     return "duplicate" if params["dup_of"] else "new"
+
+
+def needs_details(conn: psycopg.Connection, listings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Listings whose furnished status is unknown and whose page was never read, new ones first."""
+    unknown = [item for item in listings if item.get("furnished") is None]
+    if not unknown:
+        return []
+    rows = conn.execute(
+        "SELECT id, furnished, details_checked FROM listings WHERE id = ANY(%s)",
+        ([item["id"] for item in unknown],),
+    ).fetchall()
+    stored = {row["id"]: row for row in rows}
+    todo = [
+        item
+        for item in unknown
+        if item["id"] not in stored
+        or (stored[item["id"]]["furnished"] is None and not stored[item["id"]]["details_checked"])
+    ]
+    return sorted(todo, key=lambda item: item["id"] in stored)
 
 
 def list_unnotified(conn: psycopg.Connection) -> list[dict[str, Any]]:
@@ -109,6 +144,7 @@ def list_listings(conn: psycopg.Connection) -> list[dict[str, Any]]:
         SELECT l.*,
                coalesce(l.lat, (array_agg(d.lat) FILTER (WHERE d.lat IS NOT NULL))[1]) AS lat,
                coalesce(l.lng, (array_agg(d.lng) FILTER (WHERE d.lat IS NOT NULL))[1]) AS lng,
+               coalesce(l.furnished, bool_or(d.furnished)) AS furnished,
                coalesce(
                    jsonb_agg(jsonb_build_object('source', d.source, 'url', d.url)
                              ORDER BY d.source) FILTER (WHERE d.id IS NOT NULL),

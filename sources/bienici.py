@@ -64,6 +64,7 @@ def collect(criteria: Criteria) -> list[dict]:
                     title=ad.get("title"),
                     description=ad.get("description"),
                     image=photos[0].get("url") if photos else None,
+                    furnished=ad.get("isFurnished"),
                     **position(ad),
                 )
             )
