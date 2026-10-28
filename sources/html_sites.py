@@ -31,8 +31,11 @@ from sources.common import (
 COORDS_RE = re.compile(
     r'latitude"?\s*:\s*"?(4[89]\.\d+)"?\s*,\s*"?longitude"?\s*:\s*"?(2\.\d+)'
 )
-# Image alt texts often end with " — photo 1".
+# Image alt texts often end with " — photo 1", or are only "Photo n°1".
 PHOTO_SUFFIX_RE = re.compile(r"\s*[—-]\s*photo\s*\d*\s*$", re.I)
+PHOTO_ONLY_RE = re.compile(r"^\s*photo\s*(?:n\s*°\s*)?\d*\s*$", re.I)
+# Screen-reader hint some links carry as their only text.
+NEW_TAB_RE = re.compile(r"\((?:nouvel onglet|nouvelle fenêtre|new tab)\)", re.I)
 
 
 @dataclass(frozen=True)
@@ -77,7 +80,8 @@ def card_title(card: Tag, link: Tag) -> str:
         link.get_text(" ", strip=True),
         *(img.get("alt") for img in card.find_all("img")),
     ):
-        if candidate and len(candidate) > 8:
+        candidate = NEW_TAB_RE.sub("", candidate or "").strip()
+        if len(candidate) > 8 and not PHOTO_ONLY_RE.match(candidate):
             return PHOTO_SUFFIX_RE.sub("", candidate)
     return ""
 
@@ -200,5 +204,30 @@ SITES = [
             for page in range(1, 4)
         ],
         id_re=re.compile(r"/annonce-location-appartement-[^/]+-([0-9a-f-]{36})/"),
+    ),
+    HtmlSite(
+        name="foncia",
+        base="https://fr.foncia.com",
+        pages=lambda c: [
+            "https://fr.foncia.com/location/paris-75/appartement" + (f"/page-{page}" if page > 1 else "")
+            for page in range(1, 8)
+        ],
+        id_re=re.compile(r"/location/paris-75\d{3}/appartement/(\d+)\.htm"),
+    ),
+    HtmlSite(
+        name="citya",
+        base="https://www.citya.com",
+        pages=lambda c: ["https://www.citya.com/annonces/location/appartement/paris-75"],
+        id_re=re.compile(r"/annonces/location/appartement/paris-[a-z0-9-]+/([A-Z0-9]+-\d+)"),
+    ),
+    HtmlSite(
+        name="laforet",
+        base="https://www.laforet.com",
+        pages=lambda c: [
+            "https://www.laforet.com/ville/location-appartement-paris-75000"
+            + (f"?page={page}" if page > 1 else "")
+            for page in range(1, 11)
+        ],
+        id_re=re.compile(r"/agence-immobiliere/[^/]+/louer/paris[^/]*/[a-z0-9-]+-(\d{5,})"),
     ),
 ]

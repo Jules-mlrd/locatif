@@ -27,6 +27,9 @@ SITE_NAMES = {
     "paruvendu": "ParuVendu",
     "entreparticuliers": "EntreParticuliers",
     "lesiteimmo": "LeSiteImmo",
+    "foncia": "Foncia",
+    "citya": "Citya",
+    "laforet": "Laforêt",
     "leboncoin": "Leboncoin",
 }
 
