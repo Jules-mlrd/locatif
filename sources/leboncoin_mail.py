@@ -47,27 +47,48 @@ AD_RE = re.compile(
     r"leboncoin\.fr(?:/|%2F|%252F)(?:ad(?:/|%2F|%252F))?locations(?:/|%2F|%252F)(\d{8,12})\b",
     re.I,
 )
+# Alert mails link to /vi/3297371941.htm, which does not name the category:
+# those links only count in a real-estate mail.
+SHORT_AD_RE = re.compile(r"leboncoin\.fr(?:/|%2F|%252F)vi(?:/|%2F|%252F)(\d{8,12})\.htm", re.I)
+REAL_ESTATE_RE = re.compile(r"immobili|à louer|\blocation\b", re.I)
+# Link texts that are not a title: "Voir l'annonce", "Voir plus".
+NOT_A_TITLE_RE = re.compile(r"^voir\b", re.I)
 SITE = HtmlSite(name="leboncoin", base="https://www.leboncoin.fr", pages=lambda c: [], id_re=AD_RE)
 CACHE = Path(__file__).resolve().parent.parent / "data" / "leboncoin_mail.json"
 # Bump when the parser changes so cached mails are read again.
-PARSER_VERSION = 2
+PARSER_VERSION = 3
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
 
-def ad_id(href: str) -> str | None:
-    match = AD_RE.search(href)
-    return match.group(1) if match else None
+def ad_finder(real_estate: bool):
+    """href -> ad id. Short /vi/ links are accepted only in a real-estate mail."""
+    patterns = (AD_RE, SHORT_AD_RE) if real_estate else (AD_RE,)
+
+    def ad_id(href: str) -> str | None:
+        for pattern in patterns:
+            match = pattern.search(href)
+            if match:
+                return match.group(1)
+        return None
+
+    return ad_id
 
 
-def card_for(link: Tag) -> Tag:
-    """Climb to the block holding this ad: one ad, one price, stop once it has photo and price."""
+def rents(text: str) -> set[int]:
+    """Amounts in euros that can be a rent: "0 € / m²" or "5 € de frais" are not."""
+    amounts = (int(re.sub(r"\D", "", amount)) for amount in PRICE_RE.findall(text))
+    return {amount for amount in amounts if amount >= 100}
+
+
+def card_for(link: Tag, ad_id) -> Tag:
+    """Climb to the block holding this ad: one ad, one rent, stop once it has photo and rent."""
     node = link
     while node.parent is not None and node.parent.name not in ("body", "html", "[document]"):
-        if node.find("img") and PRICE_RE.search(node.get_text(" ")):
+        if node.find("img") and rents(node.get_text(" ")):
             break
         parent = node.parent
         ids = {ad_id(a["href"]) for a in parent.find_all("a", href=True)} - {None}
-        if len(ids) > 1 or len(set(PRICE_RE.findall(parent.get_text(" ")))) > 1:
+        if len(ids) > 1 or len(rents(parent.get_text(" "))) > 1:
             break
         node = parent
     return node
@@ -76,13 +97,23 @@ def card_for(link: Tag) -> Tag:
 def clean_url(href: str) -> str:
     """A direct Leboncoin link loses its tracking query; a redirect is kept as is."""
     parts = urlsplit(href)
-    if parts.netloc.endswith("leboncoin.fr") and AD_RE.search(href.split("?")[0]):
+    if parts.netloc.endswith("leboncoin.fr"):
         return urlunsplit((parts.scheme or "https", parts.netloc, parts.path, "", ""))
     return href
 
 
+def card_name(card: Tag, link: Tag, text: str) -> str:
+    # Alert cards sum the flat up as "Appartement · 1 pièce · 24 m²".
+    for part in text.split(" | "):
+        if "·" in part and len(part) > 8:
+            return part.strip()
+    title = card_title(card, link)
+    return "" if NOT_A_TITLE_RE.match(title) else title
+
+
 def parse_mail_html(html: str) -> list[dict]:
     soup = BeautifulSoup(html, "html.parser")
+    ad_id = ad_finder(bool(REAL_ESTATE_RE.search(soup.get_text(" "))))
     seen: set[str] = set()
     found = []
     for link in soup.find_all("a", href=True):
@@ -90,7 +121,7 @@ def parse_mail_html(html: str) -> list[dict]:
         if not ext_id or ext_id in seen:
             continue
         seen.add(ext_id)
-        card = card_for(link)
+        card = card_for(link, ad_id)
         text = card.get_text(" | ", strip=True)
         # The photo usually comes first; the title is the ad's link with the most text.
         named = max(
@@ -107,7 +138,7 @@ def parse_mail_html(html: str) -> list[dict]:
                 postal_code=find_postal(text),
                 area=parse_area(text),
                 rooms=parse_rooms(text),
-                title=card_title(card, named),
+                title=card_name(card, named, text),
                 description=card_description(text),
                 image=card_image(SITE, card),
                 furnished=find_furnished(text),
