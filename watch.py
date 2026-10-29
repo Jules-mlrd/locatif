@@ -15,7 +15,7 @@ from dotenv import load_dotenv
 
 from criteria import Criteria
 from notify import notify_new_listings
-from sources import SOURCES, collect_all
+from sources import SOURCES, collect_all, pacing
 from sources.details import fill_furnished
 from store import connect, list_unnotified, mark_notified, needs_details, upsert_listing
 
@@ -36,9 +36,14 @@ def run_once(
             print(
                 f"  {name:<18} {len(listings):>3} annonces, "
                 f"{counts['new']} nouvelle(s), {counts['duplicate']} doublon(s)"
+                f"{pacing.walked(name)}"
             )
         for name, exc in errors.items():
-            print(f"  {name:<18} ÉCHEC {type(exc).__name__}: {exc}"[:300])
+            if isinstance(exc, pacing.Paused):
+                cause = f"refus {exc.__cause__.response.status_code}, " if exc.__cause__ else ""
+                print(f"  {name:<18} {cause}{exc}")
+            else:
+                print(f"  {name:<18} ÉCHEC {type(exc).__name__}: {exc}"[:300])
         print(f"{new_total} nouvelle(s) au total, {read} page(s) d'annonce lue(s) pour meublé / non meublé.")
 
         # Alert from the notified flag, not from this run's inserts: a failed
@@ -51,6 +56,8 @@ def run_once(
             else:
                 print(f"{len(pending)} annonce(s) marquée(s) comme vues sans alerte.")
             mark_notified(conn, [item["id"] for item in pending])
+    # Listings are stored: the pages walked this run need not be read again.
+    pacing.commit()
     if errors and not results:
         raise RuntimeError("Toutes les sources ont échoué.")
     return new_total

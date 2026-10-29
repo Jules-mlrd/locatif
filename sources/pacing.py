@@ -1,0 +1,145 @@
+"""Read as little as needed, lose nothing.
+
+Sites sorted newest first are read page by page only until a page holds nothing
+new; a full pass every few hours refreshes the older listings. A site that
+answers 403 or 429 is left alone for a while, longer each time it happens
+again; the next run that gets through reads as deep as needed to catch up, so a
+pause loses no listing, it only delays it.
+
+The listings seen on each site are saved in data/pacing.json by commit(), which
+watch.py calls once the run's listings are stored: a run that fails before that
+is simply read again next time.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+import time
+from pathlib import Path
+
+import requests
+
+STATE_FILE = Path(__file__).resolve().parent.parent / "data" / "pacing.json"
+FULL_EVERY = 3 * 3600  # full pass on each site
+SEEN_FOR = 14 * 86400  # how long a listing id is remembered
+PAGE_PAUSE = 1.5  # seconds between two result pages of the same site
+COOLDOWNS = (30 * 60, 60 * 60, 2 * 3600, 4 * 3600)  # after 1st, 2nd, 3rd, later refusals
+
+_lock = threading.Lock()
+_state: dict | None = None
+_pending: dict[str, dict] = {}
+
+
+class Paused(Exception):
+    """The site refused us recently; it is skipped until `until`."""
+
+    def __init__(self, until: float):
+        super().__init__(f"en pause après un refus, reprise vers {time.strftime('%H:%M', time.localtime(until))}")
+        self.until = until
+
+
+def _sites() -> dict:
+    global _state
+    if _state is None:
+        try:
+            _state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            _state = {}
+    return _state
+
+
+def _save() -> None:
+    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    STATE_FILE.write_text(json.dumps(_sites()), encoding="utf-8")
+
+
+def _site(name: str) -> dict:
+    return _sites().setdefault(name, {})
+
+
+def paused_until(name: str) -> float | None:
+    with _lock:
+        until = _site(name).get("paused_until", 0)
+    return until if until > time.time() else None
+
+
+def is_refusal(exc: Exception) -> bool:
+    response = getattr(exc, "response", None)
+    return isinstance(exc, requests.HTTPError) and response is not None and response.status_code in (403, 429)
+
+
+def refused(name: str) -> float:
+    """Record a 403/429 and pause the site; returns when it resumes."""
+    with _lock:
+        site = _site(name)
+        strikes = site.get("strikes", 0)
+        until = time.time() + COOLDOWNS[min(strikes, len(COOLDOWNS) - 1)]
+        site.update(strikes=strikes + 1, paused_until=until)
+        _save()
+    return until
+
+
+def answered(name: str) -> None:
+    with _lock:
+        site = _site(name)
+        if site.get("strikes"):
+            site.update(strikes=0, paused_until=0)
+            _save()
+
+
+class Pager:
+    """One site's walk through its result pages during this run."""
+
+    def __init__(self, name: str, *, newest_first: bool = True):
+        with _lock:
+            site = _site(name)
+            self.full = not newest_first or time.time() - site.get("full", 0) >= FULL_EVERY
+            self.seen = set(site.get("seen", {}))
+        self.name = name
+        self.read: set[str] = set()
+        self.pages = 0
+
+    def wait(self) -> None:
+        """Call before fetching each page: spaces out requests to the same site."""
+        if self.pages:
+            time.sleep(PAGE_PAUSE)
+        self.pages += 1
+
+    def more(self, listings: list[dict]) -> bool:
+        """After a page: is the next one worth reading?"""
+        ids = {item["id"] for item in listings}
+        fresh = ids - self.seen - self.read
+        self.read |= ids
+        if not listings:
+            return False
+        return self.full or bool(fresh)
+
+    def finish(self) -> None:
+        """The walk ended normally: keep what it saw until commit()."""
+        with _lock:
+            _pending[self.name] = {"ids": self.read, "full": self.full, "pages": self.pages}
+
+
+def walked(name: str) -> str:
+    """"3 p." or "10 p., complet" for this run's log line; "" if the site has no pages."""
+    with _lock:
+        walk = _pending.get(name)
+    if not walk:
+        return ""
+    return f" ({walk['pages']} p.{', complet' if walk['full'] else ''})"
+
+
+def commit() -> None:
+    """Save the pages walked this run. Call once their listings are stored."""
+    now = time.time()
+    with _lock:
+        for name, walk in _pending.items():
+            site = _site(name)
+            seen = {key: ts for key, ts in site.get("seen", {}).items() if now - ts < SEEN_FOR}
+            seen.update(dict.fromkeys(walk["ids"], now))
+            site["seen"] = seen
+            if walk["full"]:
+                site["full"] = now
+        _pending.clear()
+        _save()
