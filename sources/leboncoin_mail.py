@@ -38,7 +38,7 @@ from sources.common import (
     parse_price,
     parse_rooms,
 )
-from sources.html_sites import HtmlSite, card_description, card_image, card_title
+from sources.html_sites import card_description, card_title
 
 # Rental ad links, also inside a URL-encoded redirect: /ad/locations/2834567890,
 # older /locations/1234567890.htm. Other categories (a sofa at 150 € in a
@@ -53,10 +53,11 @@ SHORT_AD_RE = re.compile(r"leboncoin\.fr(?:/|%2F|%252F)vi(?:/|%2F|%252F)(\d{8,12
 REAL_ESTATE_RE = re.compile(r"immobili|à louer|\blocation\b", re.I)
 # Link texts that are not a title: "Voir l'annonce", "Voir plus".
 NOT_A_TITLE_RE = re.compile(r"^voir\b", re.I)
-SITE = HtmlSite(name="leboncoin", base="https://www.leboncoin.fr", pages=lambda c: [], id_re=AD_RE)
+# Ad photos live under img.leboncoin.fr/api/; the rest of a mail is logos and icons.
+PHOTO_RE = re.compile(r"https://img\.leboncoin\.fr/api/[^\"'\s)]+")
 CACHE = Path(__file__).resolve().parent.parent / "data" / "leboncoin_mail.json"
 # Bump when the parser changes so cached mails are read again.
-PARSER_VERSION = 3
+PARSER_VERSION = 4
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 
 
@@ -102,6 +103,12 @@ def clean_url(href: str) -> str:
     return href
 
 
+def ad_photo(card: Tag) -> str | None:
+    """The ad's own photo, as <img> or CSS background. Alert mails often have none."""
+    match = PHOTO_RE.search(str(card))
+    return match.group(0).replace("&amp;", "&") if match else None
+
+
 def card_name(card: Tag, link: Tag, text: str) -> str:
     # Alert cards sum the flat up as "Appartement · 1 pièce · 24 m²".
     for part in text.split(" | "):
@@ -140,7 +147,7 @@ def parse_mail_html(html: str) -> list[dict]:
                 rooms=parse_rooms(text),
                 title=card_name(card, named, text),
                 description=card_description(text),
-                image=card_image(SITE, card),
+                image=ad_photo(card),
                 furnished=find_furnished(text),
             )
         )
