@@ -7,6 +7,7 @@ import re
 
 from criteria import Criteria
 from sources.common import fetch_html, find_furnished, find_postal, make_listing, parse_rooms
+from sources.pacing import Pager
 
 FETCHER_RE = re.compile(
     r'window\["__UFRN_FETCHER__"\]=JSON\.parse\((".*?")\);</script>', re.S
@@ -69,12 +70,15 @@ def parse_page(site: str, html: str) -> list[dict]:
 
 def collector(site: str, pages: int = 10):
     def collect(criteria: Criteria) -> list[dict]:
+        pager = Pager(site)
         found = []
         for page in range(1, pages + 1):
+            pager.wait()
             page_listings = parse_page(site, fetch_html(search_url(site, criteria, page)))
-            if not page_listings:
-                break
             found.extend(page_listings)
+            if not pager.more(page_listings):
+                break
+        pager.finish()
         return found
 
     return collect

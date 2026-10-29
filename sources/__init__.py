@@ -6,7 +6,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
 from criteria import Criteria, rent_in_budget
-from sources import aviv, bienici, html_sites, leboncoin_mail, leboncoin_pages, pap
+from sources import aviv, bienici, html_sites, leboncoin_mail, leboncoin_pages, pacing, pap
 from sources.common import COLOC_RE, OUTSIDE_PARIS_RE
 
 Collector = Callable[[Criteria], list[dict]]
@@ -44,18 +44,32 @@ def matches(listing: dict, criteria: Criteria) -> bool:
 def collect_all(
     criteria: Criteria, names: list[str] | None = None
 ) -> tuple[dict[str, list[dict]], dict[str, Exception]]:
-    """Run every source in parallel. One failing site never blocks the others."""
+    """Run every source in parallel. One failing site never blocks the others.
+
+    A site that refused us recently is skipped (pacing.Paused in errors) and a
+    new 403/429 pauses it; its next successful run catches up.
+    """
     selected = {name: SOURCES[name] for name in (names or SOURCES)}
     results: dict[str, list[dict]] = {}
     errors: dict[str, Exception] = {}
-    with ThreadPoolExecutor(max_workers=6) as pool:
+    for name in list(selected):
+        until = pacing.paused_until(name)
+        if until:
+            errors[name] = pacing.Paused(until)
+            del selected[name]
+    with ThreadPoolExecutor(max_workers=8) as pool:
         futures = {name: pool.submit(fn, criteria) for name, fn in selected.items()}
         for name, future in futures.items():
             try:
                 listings = future.result()
             except Exception as exc:  # network error, layout change, bot wall...
-                errors[name] = exc
+                if pacing.is_refusal(exc):
+                    errors[name] = pacing.Paused(pacing.refused(name))
+                    errors[name].__cause__ = exc
+                else:
+                    errors[name] = exc
                 continue
+            pacing.answered(name)
             unique = {item["id"]: item for item in listings if matches(item, criteria)}
             results[name] = list(unique.values())
     return results, errors

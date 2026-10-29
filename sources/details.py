@@ -11,6 +11,7 @@ import time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 
+from sources import pacing
 from sources.common import fetch_html, find_furnished
 
 # Bien'ici pages are rendered in the browser; its API already gives isFurnished.
@@ -50,8 +51,11 @@ def fill_furnished(listings: list[dict]) -> int:
     """Open each listing's page and set listing["furnished"]. Returns pages read."""
     per_site: dict[str, list[dict]] = defaultdict(list)
     for listing in listings:
-        if listing["source"] not in SKIP_SOURCES and len(per_site[listing["source"]]) < PAGES_PER_SITE:
-            per_site[listing["source"]].append(listing)
+        source = listing["source"]
+        if source in SKIP_SOURCES or pacing.paused_until(source):
+            continue
+        if len(per_site[source]) < PAGES_PER_SITE:
+            per_site[source].append(listing)
 
     def visit(batch: list[dict]) -> int:
         read = 0

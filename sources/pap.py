@@ -9,6 +9,7 @@ from bs4 import BeautifulSoup
 
 from criteria import Criteria
 from search import RentSearch
+from sources.pacing import Pager
 from sources.common import (
     clean,
     fetch_html,
@@ -71,11 +72,14 @@ def parse_listings(html: str, criteria: Criteria) -> list[dict]:
 
 def collect(criteria: Criteria, pages: int = 10) -> list[dict]:
     base = RentSearch(min_rent=criteria.min_rent, max_rent=criteria.max_rent).pap_url()
+    pager = Pager("pap")
     found: list[dict] = []
     for page in range(1, pages + 1):
         url = base if page == 1 else f"{base}-{page}"
+        pager.wait()
         page_listings = parse_listings(fetch_html(url), criteria)
-        if not page_listings:
-            break
         found.extend(page_listings)
+        if not pager.more(page_listings):
+            break
+    pager.finish()
     return found

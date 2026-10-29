@@ -8,6 +8,7 @@ from urllib.parse import quote
 
 from criteria import Criteria
 from sources.common import fetch, find_postal, make_listing
+from sources.pacing import Pager
 
 SEARCH_URL = "https://www.bienici.com/realEstateAds.json?filters="
 PARIS_ZONE = "-7444"  # OSM relation of the City of Paris
@@ -30,6 +31,7 @@ def position(ad: dict) -> dict[str, float]:
 
 
 def collect(criteria: Criteria) -> list[dict]:
+    pager = Pager("bienici")
     found = []
     page_size = 100
     # Bien'ici uses `from` as an offset. Continue until the final partial page
@@ -49,10 +51,12 @@ def collect(criteria: Criteria) -> list[dict]:
         }
         if criteria.min_rent:
             filters["minPrice"] = criteria.min_rent
+        pager.wait()
         ads = fetch(SEARCH_URL + quote(json.dumps(filters))).json().get("realEstateAds", [])
+        page_listings = []
         for ad in ads:
             photos = ad.get("photos") or []
-            found.append(
+            page_listings.append(
                 make_listing(
                     "bienici",
                     ad["id"],
@@ -68,6 +72,8 @@ def collect(criteria: Criteria) -> list[dict]:
                     **position(ad),
                 )
             )
-        if len(ads) < page_size:
+        found.extend(page_listings)
+        if not pager.more(page_listings) or len(ads) < page_size:
             break
+    pager.finish()
     return found

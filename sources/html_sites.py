@@ -16,6 +16,7 @@ from urllib.parse import urljoin
 from bs4 import BeautifulSoup, Tag
 
 from criteria import Criteria
+from sources.pacing import Pager
 from sources.common import (
     fetch_html,
     find_furnished,
@@ -136,15 +137,20 @@ def parse_page(site: HtmlSite, html: str) -> list[dict]:
 
 def collector(site: HtmlSite):
     def collect(criteria: Criteria) -> list[dict]:
+        # Not reliably sorted by date: always read every page, just spaced out.
+        pager = Pager(site.name, newest_first=False)
         found = []
         seen: set[str] = set()
         for url in site.pages(criteria):
+            pager.wait()
             page_listings = parse_page(site, fetch_html(url))
             new_listings = [item for item in page_listings if item["id"] not in seen]
+            pager.more(new_listings)  # remembers the ids; every page is read anyway
             if not new_listings:
                 break
             seen.update(item["id"] for item in new_listings)
             found.extend(new_listings)
+        pager.finish()
         return found
 
     return collect
