@@ -49,6 +49,10 @@
       <label>Loyer max
         <input name="prix" type="number" inputmode="numeric" min="0" step="10" placeholder="{{ max_rent }} €">
       </label>
+      <label class="fav-filter">
+        <input name="favoris" type="checkbox" value="1">
+        <span>★ Favoris <span data-fav-count></span></span>
+      </label>
       <p class="count">
         <span data-count>{{ total }} annonces</span>
         <button type="button" data-reset hidden>Réinitialiser</button>
@@ -69,6 +73,7 @@
           {%- if item.rooms_n %} data-rooms="{{ item.rooms_n }}"{% endif %}
           {%- if item.arr %} data-arr="{{ item.arr }}"{% endif %}
           {%- if item.furnished is not none %} data-furnished="{{ 'oui' if item.furnished else 'non' }}"{% endif %}
+          {%- if item.favorite_at %} data-fav="1"{% endif %}
           {%- if item.lat and item.lng %} data-lat="{{ item.lat }}" data-lng="{{ item.lng }}"{% endif %}>
         <article>
           {% if item.image %}
@@ -81,11 +86,16 @@
               <span>{{ item.location or "Paris" }}</span>
               {% if item.seen %}<time>{{ item.seen }}</time>{% endif %}
             </p>
-            <h2>
-              <a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">
-                {% if item.price %}{{ item.price }}&nbsp;€{% else %}Prix n.c.{% endif %}
-              </a>
-            </h2>
+            <div class="headline">
+              <h2>
+                <a href="{{ item.url }}" target="_blank" rel="noopener noreferrer">
+                  {% if item.price %}{{ item.price }}&nbsp;€{% else %}Prix n.c.{% endif %}
+                </a>
+              </h2>
+              <button type="button" class="fav" data-fav-toggle aria-pressed="{{ 'true' if item.favorite_at else 'false' }}"
+                      aria-label="Favori" title="{{ 'Retirer des favoris' if item.favorite_at else 'Ajouter aux favoris' }}">★</button>
+            </div>
+            {% if item.gone_since %}<p class="gone">Plus vue sur les sites depuis le {{ item.gone_since }}</p>{% endif %}
             <p class="facts">
               {% if item.furnished is not none %}<span class="furnished">{{ "Meublé" if item.furnished else "Non meublé" }}</span>{% endif %}
               {% if item.rooms %}<span>{{ item.rooms }}</span>{% endif %}

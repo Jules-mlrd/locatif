@@ -138,6 +138,20 @@ def mark_notified(conn: psycopg.Connection, listing_ids: list[str]) -> None:
     )
 
 
+def set_favorite(conn: psycopg.Connection, listing_id: str, favorite: bool) -> bool:
+    """Star or unstar a flat on the board. False when no such board row exists."""
+    row = conn.execute(
+        """
+        UPDATE listings
+        SET favorite_at = CASE WHEN %(favorite)s THEN coalesce(favorite_at, now()) END
+        WHERE id = %(id)s AND dup_of IS NULL
+        RETURNING id
+        """,
+        {"id": listing_id, "favorite": favorite},
+    ).fetchone()
+    return row is not None
+
+
 def list_listings(conn: psycopg.Connection) -> list[dict[str, Any]]:
     """Board rows: one per flat, with the other sites it is also listed on."""
     return conn.execute(
@@ -150,13 +164,17 @@ def list_listings(conn: psycopg.Connection) -> list[dict[str, Any]]:
                    jsonb_agg(jsonb_build_object('source', d.source, 'url', d.url)
                              ORDER BY d.source) FILTER (WHERE d.id IS NOT NULL),
                    '[]'
-               ) AS also
+               ) AS also,
+               greatest(l.last_seen, max(d.last_seen)) AS seen_until,
+               greatest(l.last_seen, max(d.last_seen)) <= now() - interval '{BOARD_WINDOW}'
+                   AS gone
         FROM listings l
         LEFT JOIN listings d ON d.dup_of = l.id
         WHERE l.dup_of IS NULL
         GROUP BY l.id
-        -- Keep the flat while any site still shows it.
+        -- Keep the flat while any site still shows it, and a favourite for good.
         HAVING greatest(l.last_seen, max(d.last_seen)) > now() - interval '{BOARD_WINDOW}'
+            OR l.favorite_at IS NOT NULL
         ORDER BY l.first_seen DESC, l.price ASC
         """
     ).fetchall()
