@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 from flask import Flask, Response, render_template, request
 
-from store import connect, list_listings
+from store import connect, list_listings, set_favorite
 
 load_dotenv()
 
@@ -94,6 +94,8 @@ def index():
         row["seen_ts"] = int(row["first_seen"].timestamp()) if row.get("first_seen") else 0
         row["arr"] = arrondissement(row.get("postal_code"))
         row["rooms_n"] = rooms_count(row.get("rooms"))
+        # Kept only because it is starred: no site has shown it for a week.
+        row["gone_since"] = format_seen(row["seen_until"]) if row.get("gone") else ""
         sites.add(row["source"])
         sites.update(other["source"] for other in row["also"])
     return render_template(
@@ -103,6 +105,21 @@ def index():
         sites=len(sites),
         max_rent=os.getenv("MAX_RENT", "1050"),
     )
+
+
+@app.post("/favoris")
+def favorite():
+    # A JSON body only: a plain cross-site form cannot send one.
+    data = request.get_json(silent=True)
+    if not (
+        isinstance(data, dict)
+        and isinstance(data.get("id"), str)
+        and isinstance(data.get("favori"), bool)
+    ):
+        return Response("Requête invalide.", 400)
+    with connect() as conn:
+        found = set_favorite(conn, data["id"], data["favori"])
+    return Response(status=204 if found else 404)
 
 
 def main() -> None:

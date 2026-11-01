@@ -130,6 +130,33 @@ h1 {
 
 .tools button:hover { border-color: var(--accent); }
 
+/* "Favourites only" reads as a toggle button, filled while on. */
+.tools .fav-filter {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.4rem;
+  padding: 0.3rem 0.65rem;
+  background: #fff;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 0.9rem;
+  text-transform: none;
+  letter-spacing: 0;
+  cursor: pointer;
+}
+
+.tools .fav-filter input {
+  width: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent-dark);
+}
+
+.tools .fav-filter:hover { border-color: var(--accent); }
+.tools .fav-filter:has(input:checked) { border-color: var(--accent); background: #f7e3d8; }
+
 .count {
   display: flex;
   flex-wrap: wrap;
@@ -245,6 +272,42 @@ h2 {
 h2 a {
   color: inherit;
   text-decoration: none;
+}
+
+.headline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+
+/* Star toggle, saved through board.js: hidden when the script does not run. */
+.fav {
+  display: none;
+  flex: none;
+  place-items: center;
+  width: 2.6rem;
+  height: 2.6rem;
+  padding: 0;
+  font-size: 1.35rem;
+  line-height: 1;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--line);
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.js .fav { display: grid; }
+.fav:hover { border-color: var(--accent); color: var(--accent-dark); }
+.fav[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.fav:disabled { cursor: progress; }
+
+.gone {
+  margin: 0 0 0.5rem;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.8rem;
+  color: var(--accent-dark);
 }
 
 .facts {

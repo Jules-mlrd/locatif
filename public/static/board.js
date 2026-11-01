@@ -22,6 +22,7 @@
       furnished: d.furnished || "nc",
       lat: num(d.lat),
       lng: num(d.lng),
+      fav: d.fav === "1",
       marker: null,
     };
   });
@@ -35,7 +36,7 @@
     m2: [(i) => i.ppm, 1],
     pieces: [(i) => i.rooms, -1],
   };
-  const FIELDS = ["tri", "arr", "meuble", "surface", "prix"];
+  const FIELDS = ["tri", "arr", "meuble", "surface", "prix", "favoris"];
 
   function readForm() {
     const data = new FormData(form);
@@ -45,10 +46,12 @@
       meuble: data.get("meuble") || null,
       surface: num(data.get("surface")),
       prix: num(data.get("prix")),
+      favoris: data.get("favoris") === "1",
     };
   }
 
   function keep(item, state) {
+    if (state.favoris && !item.fav) return false;
     if (state.arr && item.arr !== state.arr) return false;
     if (state.meuble && item.furnished !== state.meuble) return false;
     // Unknown surface stays visible: better a false hit than a missed flat.
@@ -85,12 +88,13 @@
 
     const n = visible.length;
     count.textContent = `${n} annonce${n > 1 ? "s" : ""}${n === total ? "" : ` sur ${total}`}`;
-    const filtered = state.arr || state.meuble || state.surface || state.prix;
+    const filtered = state.arr || state.meuble || state.surface || state.prix || state.favoris;
     reset.hidden = !filtered && state.tri === "recent";
 
     const params = new URLSearchParams();
     for (const name of FIELDS) {
-      const value = name === "tri" ? (state.tri === "recent" ? null : state.tri) : state[name];
+      let value = name === "tri" ? (state.tri === "recent" ? null : state.tri) : state[name];
+      if (value === true) value = "1";
       if (value) params.set(name, value);
     }
     const query = params.toString();
@@ -209,6 +213,46 @@
     li.classList.add("flash");
   });
 
+  // ---- Favourites -------------------------------------------------------
+  // Stored in the database, so a star set on the phone shows on the PC too.
+  const favCount = form.querySelector("[data-fav-count]");
+  const countFavs = () => {
+    favCount.textContent = `(${items.filter((i) => i.fav).length})`;
+  };
+
+  function setFav(item, fav) {
+    item.fav = fav;
+    if (fav) item.li.dataset.fav = "1";
+    else delete item.li.dataset.fav;
+    item.li.querySelector("[data-fav-toggle]").setAttribute("aria-pressed", String(fav));
+    countFavs();
+  }
+
+  feed.addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-fav-toggle]");
+    if (!button || button.disabled) return;
+    const item = items.find((i) => i.li.contains(button));
+    const fav = !item.fav;
+    setFav(item, fav);
+    button.disabled = true;
+    try {
+      const response = await fetch("/favoris", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: item.li.id, favori: fav }),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      button.title = fav ? "Retirer des favoris" : "Ajouter aux favoris";
+    } catch {
+      setFav(item, !fav);
+      button.title = "Pas enregistré, réessaie";
+    } finally {
+      button.disabled = false;
+    }
+    // Unstarring in the favourites view drops the card from it.
+    if (readForm().favoris) apply();
+  });
+
   // ---- Controls ---------------------------------------------------------
   // How many listings each furnished option holds, e.g. "Meublé (212)".
   for (const option of form.elements.meuble.options) {
@@ -218,8 +262,12 @@
   }
   const params = new URLSearchParams(location.search);
   for (const name of FIELDS) {
-    if (params.has(name)) form.elements[name].value = params.get(name);
+    if (!params.has(name)) continue;
+    const field = form.elements[name];
+    if (field.type === "checkbox") field.checked = params.get(name) === field.value;
+    else field.value = params.get(name);
   }
+  countFavs();
   form.addEventListener("input", apply);
   form.addEventListener("submit", (event) => event.preventDefault());
   reset.addEventListener("click", () => {
