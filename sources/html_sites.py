@@ -45,6 +45,9 @@ class HtmlSite:
     base: str
     pages: Callable[[Criteria], list[str]]
     id_re: re.Pattern[str]
+    # The pages are separate searches (one per arrondissement), not one list
+    # cut into pages: a page with nothing new does not mean the end.
+    split: bool = False
 
 
 def listing_id(site: HtmlSite, href: str) -> str | None:
@@ -146,7 +149,7 @@ def collector(site: HtmlSite):
             page_listings = parse_page(site, fetch_html(url))
             new_listings = [item for item in page_listings if item["id"] not in seen]
             pager.more(new_listings)  # remembers the ids; every page is read anyway
-            if not new_listings:
+            if not new_listings and not site.split:
                 break
             seen.update(item["id"] for item in new_listings)
             found.extend(new_listings)
@@ -235,5 +238,54 @@ SITES = [
             for page in range(1, 11)
         ],
         id_re=re.compile(r"/agence-immobiliere/[^/]+/louer/paris[^/]*/[a-z0-9-]+-(\d{5,})"),
+    ),
+    # Crédit Agricole Immobilier: every Paris rental on one page (its agencies,
+    # Square Habitat, render their results in the browser).
+    HtmlSite(
+        name="ca-immobilier",
+        base="https://www.ca-immobilier.fr",
+        pages=lambda c: ["https://www.ca-immobilier.fr/louer/location/appartement/75056/Paris"],
+        id_re=re.compile(r"/biens/location/([A-Z0-9]+/\d+)"),
+    ),
+    # IAD shows ~17 listings per search and no further pages: one search per
+    # arrondissement on top of the Paris one.
+    HtmlSite(
+        name="iad",
+        base="https://www.iadfrance.fr",
+        pages=lambda c: [
+            "https://www.iadfrance.fr/annonces/paris-75/location/appartement",
+            *(
+                f"https://www.iadfrance.fr/annonces/paris-750{n:02d}/location/appartement"
+                for n in range(1, 21)
+            ),
+        ],
+        id_re=re.compile(r"^/annonce/appartement-location-[^/]*paris[^/]*/r(\d+)"),
+        split=True,
+    ),
+    HtmlSite(
+        name="safti",
+        base="https://www.safti.fr",
+        pages=lambda c: ["https://www.safti.fr/annonces/location/appartement/paris-75"],
+        id_re=re.compile(r"/annonces/location/appartement/paris-[a-z0-9-]+/(\d+)$"),
+    ),
+    # In'li (Action Logement): intermediate rents.
+    HtmlSite(
+        name="inli",
+        base="https://www.inli.fr",
+        pages=lambda c: ["https://www.inli.fr/locations/offres/paris_d:75/"],
+        id_re=re.compile(r"/location-appartement-paris-75\d{3}/(PRV-\d+)"),
+    ),
+    # Sergic lists all of France on one page; only Paris flats match the id.
+    HtmlSite(
+        name="sergic",
+        base="https://www.sergic.com",
+        pages=lambda c: ["https://www.sergic.com/rechercher-un-bien/?type=location"],
+        id_re=re.compile(r"/annonces-immobilieres/location-\d+-pieces-[\d-]*?75\d{3}-paris-([a-z0-9-]+)/"),
+    ),
+    HtmlSite(
+        name="cdc-habitat",
+        base="https://www.cdc-habitat.fr",
+        pages=lambda c: ["https://www.cdc-habitat.fr/recherche/location/ile-de-france/paris"],
+        id_re=re.compile(r"/annonces-immobilieres/location/ile-de-france/paris/paris/(\d+)"),
     ),
 ]
