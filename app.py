@@ -30,6 +30,13 @@ SITE_NAMES = {
     "foncia": "Foncia",
     "citya": "Citya",
     "laforet": "Laforêt",
+    "ca-immobilier": "Crédit Agricole Immobilier",
+    "iad": "IAD",
+    "safti": "Safti",
+    "inli": "In’li",
+    "sergic": "Sergic",
+    "cdc-habitat": "CDC Habitat",
+    "acheter-louer": "Acheter-Louer",
     "leboncoin": "Leboncoin",
 }
 
