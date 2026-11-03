@@ -30,6 +30,8 @@ FIELDS = (
 KEEP_IF_MISSING = {"lat", "lng", "furnished"}
 # Listings not seen on any site for this long drop off the board.
 BOARD_WINDOW = "7 days"
+# The board shows only the newest flats; favourites come on top of these.
+BOARD_SIZE = 150
 
 Upsert = Literal["new", "duplicate", "known"]
 
@@ -156,6 +158,7 @@ def list_listings(conn: psycopg.Connection) -> list[dict[str, Any]]:
     """Board rows: one per flat, with the other sites it is also listed on."""
     return conn.execute(
         f"""
+        SELECT * FROM (
         SELECT l.*,
                coalesce(l.lat, (array_agg(d.lat) FILTER (WHERE d.lat IS NOT NULL))[1]) AS lat,
                coalesce(l.lng, (array_agg(d.lng) FILTER (WHERE d.lat IS NOT NULL))[1]) AS lng,
@@ -167,7 +170,9 @@ def list_listings(conn: psycopg.Connection) -> list[dict[str, Any]]:
                ) AS also,
                greatest(l.last_seen, max(d.last_seen)) AS seen_until,
                greatest(l.last_seen, max(d.last_seen)) <= now() - interval '{BOARD_WINDOW}'
-                   AS gone
+                   AS gone,
+               row_number() OVER (PARTITION BY l.favorite_at IS NULL
+                                  ORDER BY l.first_seen DESC, l.price ASC) AS rank
         FROM listings l
         LEFT JOIN listings d ON d.dup_of = l.id
         WHERE l.dup_of IS NULL
@@ -175,7 +180,9 @@ def list_listings(conn: psycopg.Connection) -> list[dict[str, Any]]:
         -- Keep the flat while any site still shows it, and a favourite for good.
         HAVING greatest(l.last_seen, max(d.last_seen)) > now() - interval '{BOARD_WINDOW}'
             OR l.favorite_at IS NOT NULL
-        ORDER BY l.first_seen DESC, l.price ASC
+        ) board
+        WHERE favorite_at IS NOT NULL OR rank <= {BOARD_SIZE}
+        ORDER BY first_seen DESC, price ASC
         """
     ).fetchall()
 
