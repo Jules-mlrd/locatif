@@ -203,6 +203,12 @@ h1 {
   color: #fff;
 }
 
+/* A hovered card: its arrondissement and point stay, the rest steps back. */
+#map .arr-bubble,
+#map .leaflet-overlay-pane path { transition: opacity 0.15s ease-out; }
+#map.is-hovering .arr-bubble { opacity: 0.2; }
+#map.is-hovering .leaflet-overlay-pane path:not(.is-hot) { opacity: 0.3; }
+
 .leaflet-popup-content {
   display: grid;
   gap: 0.15rem;

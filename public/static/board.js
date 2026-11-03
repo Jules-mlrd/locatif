@@ -114,19 +114,40 @@
   const PARIS = [48.858, 2.345];
   const DOT = { radius: 6, weight: 1.5, color: "#fffaf3", fillColor: "#b5441b", fillOpacity: 0.95 };
   const DOT_HOT = { radius: 10, fillColor: "#1b1611" };
+  const ZONE = {
+    pane: "zone",
+    interactive: false,
+    color: "#8c2f10",
+    weight: 2.5,
+    fillColor: "#b5441b",
+    fillOpacity: 0.22,
+  };
 
   const mapEl = document.getElementById("map");
   let map = null;
   let bubbles = null;
   let dots = null;
+  let zone = null;
+  // Arrondissement number -> outline as [lat, lng] points (Paris open data,
+  // simplified to ~5 m). Until it loads, hovering only lights the point.
+  let outlines = {};
   if (mapEl && window.L) {
     map = L.map(mapEl, { zoomSnap: 0.5 }).setView(PARIS, 12);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
       maxZoom: 19,
     }).addTo(map);
+    // Under the points and bubbles, so the lit area never hides them.
+    map.createPane("zone").style.zIndex = 350;
+    zone = L.layerGroup().addTo(map);
     bubbles = L.layerGroup().addTo(map);
     dots = L.layerGroup().addTo(map);
+    fetch(mapEl.dataset.zones)
+      .then((response) => (response.ok ? response.json() : {}))
+      .then((data) => {
+        outlines = data;
+      })
+      .catch(() => {});
   } else {
     // Leaflet did not load (offline CDN): drop the map, keep the list.
     document.documentElement.classList.add("no-map");
@@ -151,6 +172,8 @@
 
   function drawMap(visible, arr) {
     if (!map) return;
+    const wasHovered = hovered;
+    highlight(null);
     bubbles.clearLayers();
     dots.clearLayers();
 
@@ -182,6 +205,7 @@
       item.marker = L.circleMarker([item.lat, item.lng], DOT).bindPopup(() => popupHtml(item));
       dots.addLayer(item.marker);
     }
+    if (wasHovered && !wasHovered.li.hidden) highlight(wasHovered);
 
     if (arr !== shownArr) {
       shownArr = arr;
@@ -190,14 +214,33 @@
     }
   }
 
-  // Hovering a card lights up its point on the map.
+  // Hovering a card lights up its arrondissement and, when the site gave
+  // one, its point on the map; the bubbles and other points step back.
+  let hovered = null;
+  function highlight(item) {
+    if (item === hovered || !map) return;
+    if (hovered?.marker) {
+      hovered.marker.setStyle(DOT);
+      hovered.marker.getElement()?.classList.remove("is-hot");
+    }
+    zone.clearLayers();
+    hovered = item;
+    const outline = item && outlines[item.arr];
+    if (outline) zone.addLayer(L.polygon(outline, ZONE));
+    if (item?.marker) {
+      item.marker.setStyle(DOT_HOT).bringToFront();
+      item.marker.getElement()?.classList.add("is-hot");
+    }
+    mapEl.classList.toggle("is-hovering", Boolean(outline || item?.marker));
+  }
+  // The gaps between cards keep the last one lit, so moving down the list
+  // does not flicker the map.
   feed.addEventListener("mouseover", (event) => {
     const item = items.find((i) => i.li.contains(event.target));
-    if (item?.marker) item.marker.setStyle(DOT_HOT).bringToFront();
+    if (item) highlight(item);
   });
   feed.addEventListener("mouseout", (event) => {
-    const item = items.find((i) => i.li.contains(event.target));
-    if (item?.marker && !item.li.contains(event.relatedTarget)) item.marker.setStyle(DOT);
+    if (!feed.contains(event.relatedTarget)) highlight(null);
   });
 
   // "Dans la liste" in a popup scrolls to the card and flashes it.

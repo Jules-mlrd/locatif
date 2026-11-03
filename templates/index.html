@@ -61,8 +61,8 @@
     </form>
 
     <section class="map-pane" aria-label="Carte des annonces">
-      <div id="map"></div>
-      <p class="map-note">Points : position donnée par le site (Bien’ici, Orpi), à ~50 m près. Pastilles : nombre d’annonces par arrondissement, clique pour filtrer.</p>
+      <div id="map" data-zones="{{ url_for('static', filename='arrondissements.json') }}"></div>
+      <p class="map-note">Points : position donnée par le site (Bien’ici, Orpi), à ~50 m près. Pastilles : nombre d’annonces par arrondissement, clique pour filtrer. Au survol d’une annonce, son arrondissement s’éclaire.</p>
     </section>
 
     <ol class="feed">
