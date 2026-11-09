@@ -198,6 +198,18 @@ SITES = [
         ],
         id_re=re.compile(r"/annonces-immobilieres/appartement/location/[^?#]*/ref-(\d+)"),
     ),
+    # Not the same site as EntreParticuliers. Newest first, 15 per page: three
+    # pages hold about two weeks of Paris ads.
+    HtmlSite(
+        name="immo-entre-particuliers",
+        base="https://paris.immo-entre-particuliers.com",
+        pages=lambda c: [
+            "https://paris.immo-entre-particuliers.com/annonces/ile-de-france-paris/location/appartement"
+            + (f"/{page}" if page > 1 else "")
+            for page in range(1, 4)
+        ],
+        id_re=re.compile(r"/annonce-paris-paris-\d+(?:er|eme)/(\d+)-"),
+    ),
     HtmlSite(
         name="lesiteimmo",
         base="https://www.lesiteimmo.com",

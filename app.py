@@ -26,6 +26,7 @@ SITE_NAMES = {
     "locservice": "LocService",
     "paruvendu": "ParuVendu",
     "entreparticuliers": "EntreParticuliers",
+    "immo-entre-particuliers": "Immo entre particuliers",
     "lesiteimmo": "LeSiteImmo",
     "foncia": "Foncia",
     "citya": "Citya",
@@ -38,6 +39,7 @@ SITE_NAMES = {
     "cdc-habitat": "CDC Habitat",
     "acheter-louer": "Acheter-Louer",
     "leboncoin": "Leboncoin",
+    "zimo": "Zimo",
 }
 
 # Assets live in public/ so Vercel serves them from its CDN; Flask serves the

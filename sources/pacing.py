@@ -32,10 +32,10 @@ _pending: dict[str, dict] = {}
 
 
 class Paused(Exception):
-    """The site refused us recently; it is skipped until `until`."""
+    """The site refused us recently, or is read only so often; it is skipped until `until`."""
 
-    def __init__(self, until: float):
-        super().__init__(f"en pause après un refus, reprise vers {time.strftime('%H:%M', time.localtime(until))}")
+    def __init__(self, until: float, reason: str = "en pause après un refus"):
+        super().__init__(f"{reason}, reprise vers {time.strftime('%H:%M', time.localtime(until))}")
         self.until = until
 
 
@@ -61,6 +61,13 @@ def _site(name: str) -> dict:
 def paused_until(name: str) -> float | None:
     with _lock:
         until = _site(name).get("paused_until", 0)
+    return until if until > time.time() else None
+
+
+def rested_until(name: str, every: float) -> float | None:
+    """For a site read at most every `every` seconds: when it may be read again, None if now."""
+    with _lock:
+        until = _site(name).get("walked", 0) + every
     return until if until > time.time() else None
 
 
@@ -139,6 +146,7 @@ def commit() -> None:
             seen = {key: ts for key, ts in site.get("seen", {}).items() if now - ts < SEEN_FOR}
             seen.update(dict.fromkeys(walk["ids"], now))
             site["seen"] = seen
+            site["walked"] = now
             if walk["full"]:
                 site["full"] = now
         _pending.clear()

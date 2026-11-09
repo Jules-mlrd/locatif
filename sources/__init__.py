@@ -6,8 +6,8 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
 from criteria import Criteria, rent_in_budget
-from sources import acheter_louer, aviv, bienici, html_sites, leboncoin_mail, leboncoin_pages, pacing, pap
-from sources.common import COLOC_RE, OUTSIDE_PARIS_RE
+from sources import acheter_louer, aviv, bienici, html_sites, leboncoin_mail, leboncoin_pages, pacing, pap, zimo
+from sources.common import COLOC_RE, OUTSIDE_PARIS_RE, WANTED_RE
 
 Collector = Callable[[Criteria], list[dict]]
 
@@ -20,7 +20,10 @@ SOURCES: dict[str, Collector] = {
     "acheter-louer": acheter_louer.collect,
     "leboncoin": leboncoin_mail.collect,
     "leboncoin-pages": leboncoin_pages.collect,
+    "zimo": zimo.collect,
 }
+# Sites read less often than every run: seconds between two reads.
+INTERVALS = {"zimo": zimo.EVERY}
 
 
 def matches(listing: dict, criteria: Criteria) -> bool:
@@ -39,6 +42,9 @@ def matches(listing: dict, criteria: Criteria) -> bool:
             return False
     if not criteria.include_colocation and COLOC_RE.search(text):
         return False
+    # Someone looking for a flat, not offering one.
+    if WANTED_RE.search(listing.get("title") or ""):
+        return False
     return True
 
 
@@ -48,7 +54,8 @@ def collect_all(
     """Run every source in parallel. One failing site never blocks the others.
 
     A site that refused us recently is skipped (pacing.Paused in errors) and a
-    new 403/429 pauses it; its next successful run catches up.
+    new 403/429 pauses it; its next successful run catches up. So is a site
+    read at most every INTERVALS[name] seconds, until its time comes.
     """
     selected = {name: SOURCES[name] for name in (names or SOURCES)}
     results: dict[str, list[dict]] = {}
@@ -57,6 +64,9 @@ def collect_all(
         until = pacing.paused_until(name)
         if until:
             errors[name] = pacing.Paused(until)
+            del selected[name]
+        elif name in INTERVALS and (until := pacing.rested_until(name, INTERVALS[name])):
+            errors[name] = pacing.Paused(until, "lu il y a moins d'une heure")
             del selected[name]
     with ThreadPoolExecutor(max_workers=8) as pool:
         futures = {name: pool.submit(fn, criteria) for name, fn in selected.items()}
