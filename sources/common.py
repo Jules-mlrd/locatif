@@ -19,14 +19,19 @@ USER_AGENT = (
 HEADERS = {"User-Agent": USER_AGENT, "Accept-Language": "fr-FR,fr;q=0.9"}
 
 POSTAL_RE = re.compile(r"\b(750(?:0[1-9]|1[0-9]|20)|75116)\b")
-# "Paris 10E", "Paris 7ème", "Paris 13ᵉ", "PARIS 18", "paris-15e-arrondissement"
-ARRON_RE = re.compile(r"paris[\s-]+(\d{1,2})(?:\s*(?:er|ème|eme|e|ᵉ)\b|\b)", re.I)
+# "Paris 10E", "Paris 7ème", "Paris 13ᵉ", "PARIS 18", "paris-15e-arrondissement", not "Paris 1 pièce"
+ARRON_RE = re.compile(r"paris[\s-]+(\d{1,2})(?:\s*(?:er|ème|eme|e|ᵉ)\b|\b(?!\s*pi[eè]ce))", re.I)
 # Thousands may be grouped by spaces (incl. narrow/no-break) or dots: "1 049,99 €", "1.010 €".
 PRICE_RE = re.compile(r"(\d{1,3}(?:[\s  .]\d{3})+|\d+)(?:,\d{1,2})?\s*€")
 AREA_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*m(?:²|2)?(?:\s*\|\s*2)?(?![a-zé])", re.I)
 ROOMS_RE = re.compile(r"(\d+)\s*pi[eè]ces?", re.I)
 TYPE_ROOMS_RE = re.compile(r"\b[TF](\d)\b")
 COLOC_RE = re.compile(r"\bcoloc(?:ation)?\b", re.I)
+# A would-be tenant's ad: "Étudiante recherche un studio", "recherche logement à Paris".
+WANTED_RE = re.compile(
+    r"\brecherch\w*\s+(?:d'|un\s+|une\s+)?(?:logement|studio|appart\w*|chambre|t\d|f\d|location)\b",
+    re.I,
+)
 # Furnished or not, read from the ad text. "Meuble" without an accent is also the
 # noun (furniture), so it only counts right after a kind of home.
 FURNISHED_RE = re.compile(
