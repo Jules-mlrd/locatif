@@ -23,6 +23,7 @@ from store import connect, list_unnotified, mark_notified, needs_details, upsert
 def run_once(
     *, send_alerts: bool, site_url: str | None, only: list[str] | None = None
 ) -> int:
+    started = time.time()
     criteria = Criteria.from_env()
     results, errors = collect_all(criteria, only)
     new_total = 0
@@ -38,12 +39,17 @@ def run_once(
                 f"{counts['new']} nouvelle(s), {counts['duplicate']} doublon(s)"
                 f"{pacing.walked(name)}"
             )
+        resting: dict[str, list[str]] = {}  # "HH:MM" -> sites read again around then
         for name, exc in errors.items():
-            if isinstance(exc, pacing.Paused):
+            if isinstance(exc, pacing.Resting):
+                resting.setdefault(time.strftime("%H:%M", time.localtime(exc.until)), []).append(name)
+            elif isinstance(exc, pacing.Paused):
                 cause = f"refus {exc.__cause__.response.status_code}, " if exc.__cause__ else ""
                 print(f"  {name:<18} {cause}{exc}")
             else:
                 print(f"  {name:<18} ÉCHEC {type(exc).__name__}: {exc}"[:300])
+        for until, names in sorted(resting.items()):
+            print(f"  lus récemment, repris vers {until} : {', '.join(names)}")
         print(f"{new_total} nouvelle(s) au total, {read} page(s) d'annonce lue(s) pour meublé / non meublé.")
 
         # Alert from the notified flag, not from this run's inserts: a failed
@@ -57,7 +63,7 @@ def run_once(
                 print(f"{len(pending)} annonce(s) marquée(s) comme vues sans alerte.")
             mark_notified(conn, [item["id"] for item in pending])
     # Listings are stored: the pages walked this run need not be read again.
-    pacing.commit()
+    pacing.commit(started)
     if errors and not results:
         raise RuntimeError("Toutes les sources ont échoué.")
     return new_total
@@ -77,8 +83,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--interval",
         type=int,
-        default=900,
-        help="Seconds between checks in --loop (default 900 = 15 min).",
+        default=pacing.TICK,
+        help=f"Seconds between checks in --loop (default {pacing.TICK} = {pacing.TICK // 60} min).",
     )
     parser.add_argument(
         "--no-notify",

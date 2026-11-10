@@ -52,7 +52,7 @@ def collect(criteria: Criteria) -> list[dict]:
         if criteria.min_rent:
             filters["minPrice"] = criteria.min_rent
         pager.wait()
-        ads = fetch(SEARCH_URL + quote(json.dumps(filters))).json().get("realEstateAds", [])
+        ads = fetch(SEARCH_URL + quote(json.dumps(filters)), fresh=True).json().get("realEstateAds", [])
         page_listings = []
         for ad in ads:
             photos = ad.get("photos") or []

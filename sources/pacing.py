@@ -21,6 +21,7 @@ from pathlib import Path
 import requests
 
 STATE_FILE = Path(__file__).resolve().parent.parent / "data" / "pacing.json"
+TICK = 5 * 60  # the scheduled task starts a run this often
 FULL_EVERY = 3 * 3600  # full pass on each site
 SEEN_FOR = 14 * 86400  # how long a listing id is remembered
 PAGE_PAUSE = 1.5  # seconds between two result pages of the same site
@@ -32,11 +33,18 @@ _pending: dict[str, dict] = {}
 
 
 class Paused(Exception):
-    """The site refused us recently, or is read only so often; it is skipped until `until`."""
+    """The site refused us recently; it is skipped until `until`."""
 
     def __init__(self, until: float, reason: str = "en pause après un refus"):
         super().__init__(f"{reason}, reprise vers {time.strftime('%H:%M', time.localtime(until))}")
         self.until = until
+
+
+class Resting(Paused):
+    """The site is read only so often and its time has not come."""
+
+    def __init__(self, until: float):
+        super().__init__(until, "lu récemment")
 
 
 def _sites() -> dict:
@@ -65,9 +73,13 @@ def paused_until(name: str) -> float | None:
 
 
 def rested_until(name: str, every: float) -> float | None:
-    """For a site read at most every `every` seconds: when it may be read again, None if now."""
+    """For a site read at most every `every` seconds: when it may be read again, None if now.
+
+    Runs start every TICK seconds, give or take a few: the site is read again
+    by the run starting closest to `every` after the one that last read it.
+    """
     with _lock:
-        until = _site(name).get("walked", 0) + every
+        until = _site(name).get("walked", 0) + every - TICK / 2
     return until if until > time.time() else None
 
 
@@ -137,8 +149,8 @@ def walked(name: str) -> str:
     return f" ({walk['pages']} p.{', complet' if walk['full'] else ''})"
 
 
-def commit() -> None:
-    """Save the pages walked this run. Call once their listings are stored."""
+def commit(started: float) -> None:
+    """Save the pages walked by the run started at `started`. Call once their listings are stored."""
     now = time.time()
     with _lock:
         for name, walk in _pending.items():
@@ -146,7 +158,7 @@ def commit() -> None:
             seen = {key: ts for key, ts in site.get("seen", {}).items() if now - ts < SEEN_FOR}
             seen.update(dict.fromkeys(walk["ids"], now))
             site["seen"] = seen
-            site["walked"] = now
+            site["walked"] = started
             if walk["full"]:
                 site["full"] = now
         _pending.clear()
