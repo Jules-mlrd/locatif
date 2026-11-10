@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import html as html_lib
 import re
+import time
 from typing import Any
 
 import requests
@@ -55,14 +56,21 @@ OUTSIDE_PARIS_RE = re.compile(
 )
 
 
-def fetch(url: str, *, timeout: int = 30) -> requests.Response:
+def fetch(url: str, *, timeout: int = 30, fresh: bool = False) -> requests.Response:
+    """GET a page. `fresh` for search pages: several sites answer them from a
+    CDN copy up to an hour old (Bien'ici max-age=3600, EntreParticuliers
+    s-maxage=3600, SeLoger 900...), so a new listing would show that much
+    later; a query string no cache has seen yet gets the site's current list.
+    """
+    if fresh:
+        url += f"{'&' if '?' in url else '?'}_={time.time_ns()}"
     response = requests.get(url, headers=HEADERS, timeout=timeout)
     response.raise_for_status()
     return response
 
 
-def fetch_html(url: str) -> str:
-    response = fetch(url)
+def fetch_html(url: str, *, fresh: bool = False) -> str:
+    response = fetch(url, fresh=fresh)
     if not response.encoding or response.encoding.lower() == "iso-8859-1":
         response.encoding = response.apparent_encoding or "utf-8"
     return response.text

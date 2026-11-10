@@ -22,8 +22,13 @@ SOURCES: dict[str, Collector] = {
     "leboncoin-pages": leboncoin_pages.collect,
     "zimo": zimo.collect,
 }
-# Sites read less often than every run: seconds between two reads.
-INTERVALS = {"zimo": zimo.EVERY}
+# A run starts every 5 minutes (pacing.TICK): a new listing must reach the
+# phone within 20. The portals sorted newest first cost one page per run while
+# nothing is new, and the Leboncoin mails nothing: they are read every run.
+EVERY_RUN = {"pap", "bienici", "seloger", "logic-immo", "leboncoin", "leboncoin-pages"}
+# The others, read in full each time, every 15 minutes; Zimo's 20 searches
+# once an hour. Seconds between two reads.
+INTERVALS = {name: 15 * 60 for name in SOURCES if name not in EVERY_RUN} | {"zimo": zimo.EVERY}
 
 
 def matches(listing: dict, criteria: Criteria) -> bool:
@@ -55,7 +60,8 @@ def collect_all(
 
     A site that refused us recently is skipped (pacing.Paused in errors) and a
     new 403/429 pauses it; its next successful run catches up. So is a site
-    read at most every INTERVALS[name] seconds, until its time comes.
+    read at most every INTERVALS[name] seconds, until its time comes
+    (pacing.Resting).
     """
     selected = {name: SOURCES[name] for name in (names or SOURCES)}
     results: dict[str, list[dict]] = {}
@@ -66,7 +72,7 @@ def collect_all(
             errors[name] = pacing.Paused(until)
             del selected[name]
         elif name in INTERVALS and (until := pacing.rested_until(name, INTERVALS[name])):
-            errors[name] = pacing.Paused(until, "lu il y a moins d'une heure")
+            errors[name] = pacing.Resting(until)
             del selected[name]
     with ThreadPoolExecutor(max_workers=8) as pool:
         futures = {name: pool.submit(fn, criteria) for name, fn in selected.items()}

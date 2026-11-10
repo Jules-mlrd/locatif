@@ -77,7 +77,7 @@ def collect(criteria: Criteria, pages: int = 10) -> list[dict]:
     for page in range(1, pages + 1):
         url = base if page == 1 else f"{base}-{page}"
         pager.wait()
-        page_listings = parse_listings(fetch_html(url), criteria)
+        page_listings = parse_listings(fetch_html(url, fresh=True), criteria)
         found.extend(page_listings)
         if not pager.more(page_listings):
             break

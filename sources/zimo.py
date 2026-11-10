@@ -146,7 +146,7 @@ def collect(criteria: Criteria) -> list[dict]:
     places: dict[str, list[str]] = {}
     for arrondissement in range(1, 21):
         pager.wait()
-        for card in parse_page(fetch_html(search_url(arrondissement, criteria))):
+        for card in parse_page(fetch_html(search_url(arrondissement, criteria), fresh=True)):
             cards[card["id"]] = card
             places.setdefault(card["id"], []).append(f"750{arrondissement:02d}")
     found = [

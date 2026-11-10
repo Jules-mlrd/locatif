@@ -147,7 +147,7 @@ def collector(site: HtmlSite):
         for pages in site.searches(criteria):
             for url in pages:
                 pager.wait()
-                page_listings = parse_page(site, fetch_html(url))
+                page_listings = parse_page(site, fetch_html(url, fresh=True))
                 new_listings = [item for item in page_listings if item["id"] not in seen]
                 pager.more(new_listings)  # remembers the ids; every page is read anyway
                 if not new_listings:

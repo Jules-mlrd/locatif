@@ -74,7 +74,7 @@ def collector(site: str, pages: int = 10):
         found = []
         for page in range(1, pages + 1):
             pager.wait()
-            page_listings = parse_page(site, fetch_html(search_url(site, criteria, page)))
+            page_listings = parse_page(site, fetch_html(search_url(site, criteria, page), fresh=True))
             found.extend(page_listings)
             if not pager.more(page_listings):
                 break
