@@ -30,8 +30,10 @@ FIELDS = (
 KEEP_IF_MISSING = {"lat", "lng", "furnished"}
 # Listings not seen on any site for this long drop off the board.
 BOARD_WINDOW = "7 days"
-# The board shows only the newest flats; favourites come on top of these.
+# The board shows only the newest flats; favourites and flats with a note
+# come on top of these.
 BOARD_SIZE = 150
+NOTE_MAX = 2000
 
 Upsert = Literal["new", "duplicate", "known"]
 
@@ -159,6 +161,19 @@ def set_favorite(conn: psycopg.Connection, listing_id: str, favorite: bool) -> b
     return row is not None
 
 
+def set_note(conn: psycopg.Connection, listing_id: str, note: str) -> bool:
+    """Write or (empty text) delete the user's note on a flat. False when no such board row exists."""
+    row = conn.execute(
+        """
+        UPDATE listings SET note = %(note)s
+        WHERE id = %(id)s AND dup_of IS NULL
+        RETURNING id
+        """,
+        {"id": listing_id, "note": note.strip() or None},
+    ).fetchone()
+    return row is not None
+
+
 def list_listings(conn: psycopg.Connection) -> list[dict[str, Any]]:
     """Board rows: one per flat, with the other sites it is also listed on."""
     return conn.execute(
@@ -176,17 +191,19 @@ def list_listings(conn: psycopg.Connection) -> list[dict[str, Any]]:
                greatest(l.last_seen, max(d.last_seen)) AS seen_until,
                greatest(l.last_seen, max(d.last_seen)) <= now() - interval '{BOARD_WINDOW}'
                    AS gone,
-               row_number() OVER (PARTITION BY l.favorite_at IS NULL
+               l.favorite_at IS NOT NULL OR l.note IS NOT NULL AS kept,
+               row_number() OVER (PARTITION BY l.favorite_at IS NULL AND l.note IS NULL
                                   ORDER BY l.first_seen DESC, l.price ASC) AS rank
         FROM listings l
         LEFT JOIN listings d ON d.dup_of = l.id
         WHERE l.dup_of IS NULL
         GROUP BY l.id
-        -- Keep the flat while any site still shows it, and a favourite for good.
+        -- Keep the flat while any site still shows it, and a favourite or a
+        -- flat with a note until the user lets it go.
         HAVING greatest(l.last_seen, max(d.last_seen)) > now() - interval '{BOARD_WINDOW}'
-            OR l.favorite_at IS NOT NULL
+            OR l.favorite_at IS NOT NULL OR l.note IS NOT NULL
         ) board
-        WHERE favorite_at IS NOT NULL OR rank <= {BOARD_SIZE}
+        WHERE kept OR rank <= {BOARD_SIZE}
         ORDER BY first_seen DESC, price ASC
         """
     ).fetchall()

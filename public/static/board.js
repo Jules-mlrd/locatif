@@ -23,6 +23,7 @@
       lat: num(d.lat),
       lng: num(d.lng),
       fav: d.fav === "1",
+      note: li.querySelector("[data-note-text]")?.textContent ?? "",
       marker: null,
     };
   });
@@ -36,7 +37,7 @@
     m2: [(i) => i.ppm, 1],
     pieces: [(i) => i.rooms, -1],
   };
-  const FIELDS = ["tri", "arr", "meuble", "surface", "prix", "favoris"];
+  const FIELDS = ["tri", "arr", "meuble", "surface", "prix", "favoris", "commentaires"];
 
   function readForm() {
     const data = new FormData(form);
@@ -47,11 +48,13 @@
       surface: num(data.get("surface")),
       prix: num(data.get("prix")),
       favoris: data.get("favoris") === "1",
+      commentaires: data.get("commentaires") === "1",
     };
   }
 
   function keep(item, state) {
     if (state.favoris && !item.fav) return false;
+    if (state.commentaires && !item.note) return false;
     if (state.arr && item.arr !== state.arr) return false;
     if (state.meuble && item.furnished !== state.meuble) return false;
     // Unknown surface stays visible: better a false hit than a missed flat.
@@ -88,7 +91,8 @@
 
     const n = visible.length;
     count.textContent = `${n} annonce${n > 1 ? "s" : ""}${n === total ? "" : ` sur ${total}`}`;
-    const filtered = state.arr || state.meuble || state.surface || state.prix || state.favoris;
+    const filtered =
+      state.arr || state.meuble || state.surface || state.prix || state.favoris || state.commentaires;
     reset.hidden = !filtered && state.tri === "recent";
 
     const params = new URLSearchParams();
@@ -166,6 +170,7 @@
     return `<strong>${item.price ? `${item.price} €` : "Prix n.c."}</strong>
       <span class="pop-where">${escape(where)}</span>
       <span class="pop-facts">${escape(facts.join(" · "))}</span>
+      ${item.note ? `<span class="pop-note">${escape(item.note)}</span>` : ""}
       <span><a href="${escape(link?.href)}" target="_blank" rel="noopener noreferrer">${escape(link?.textContent)}</a>
       · <a href="#${escape(item.li.id)}" data-goto="${escape(item.li.id)}">Dans la liste</a></span>`;
   }
@@ -296,6 +301,151 @@
     if (readForm().favoris) apply();
   });
 
+  // ---- Comments ---------------------------------------------------------
+  // The user's own text on a flat, stored in the database like the stars. A
+  // flat with a comment stays on the board until the comment is deleted.
+  const noteCount = form.querySelector("[data-note-count]");
+  const noteMax = Number(feed.dataset.noteMax) || 2000;
+  const countNotes = () => {
+    noteCount.textContent = `(${items.filter((i) => i.note).length})`;
+  };
+  const itemOf = (element) => items.find((i) => i.li.contains(element));
+
+  function setNote(item, note) {
+    item.note = note;
+    const box = item.li.querySelector("[data-note]");
+    box.querySelector("[data-note-text]").textContent = note;
+    box.hidden = !note && !box.classList.contains("is-editing");
+    const toggle = item.li.querySelector("[data-note-toggle]");
+    toggle.setAttribute("aria-pressed", String(Boolean(note)));
+    toggle.title = note ? "Modifier le commentaire" : "Ajouter un commentaire";
+    countNotes();
+  }
+
+  async function saveNote(item, text) {
+    const response = await fetch("/commentaire", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: item.li.id, note: text }),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    setNote(item, text.trim());
+  }
+
+  function openEditor(item) {
+    const box = item.li.querySelector("[data-note]");
+    let editor = box.querySelector(".note-editor");
+    if (!editor) {
+      editor = document.createElement("form");
+      editor.className = "note-editor";
+      editor.innerHTML = `<textarea name="note" rows="3" maxlength="${noteMax}" aria-label="Commentaire"
+          placeholder="Visite, contact, impressions…"></textarea>
+        <p class="note-actions">
+          <button type="submit" class="primary">Enregistrer</button>
+          <button type="button" data-note-cancel>Annuler</button>
+          <span class="note-status" role="status"></span>
+        </p>`;
+      editor.elements.note.value = item.note;
+      box.append(editor);
+      box.classList.add("is-editing");
+      box.hidden = false;
+    }
+    const field = editor.elements.note;
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+  }
+
+  function closeEditor(item) {
+    const box = item.li.querySelector("[data-note]");
+    box.querySelector(".note-editor")?.remove();
+    box.classList.remove("is-editing");
+    box.hidden = !item.note;
+  }
+
+  // Deleting takes a second click, so a stray tap never loses a comment.
+  const disarmTimers = new WeakMap();
+  function disarm(button) {
+    clearTimeout(disarmTimers.get(button));
+    button.classList.remove("is-armed");
+    button.textContent = "Supprimer";
+  }
+
+  feed.addEventListener("click", async (event) => {
+    const button = event.target.closest(
+      "[data-note-toggle], [data-note-edit], [data-note-cancel], [data-note-delete]"
+    );
+    if (!button || button.disabled) return;
+    const item = itemOf(button);
+    if (button.matches("[data-note-cancel]")) {
+      closeEditor(item);
+      item.li.querySelector("[data-note-toggle]").focus();
+      return;
+    }
+    if (!button.matches("[data-note-delete]")) {
+      openEditor(item);
+      return;
+    }
+    if (!button.classList.contains("is-armed")) {
+      button.classList.add("is-armed");
+      button.textContent = "Confirmer la suppression";
+      disarmTimers.set(button, setTimeout(() => disarm(button), 4000));
+      return;
+    }
+    button.disabled = true;
+    try {
+      await saveNote(item, "");
+      disarm(button);
+      if (readForm().commentaires) apply();
+    } catch {
+      button.textContent = "Pas supprimé, réessaie";
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  feed.addEventListener("submit", async (event) => {
+    const editor = event.target.closest(".note-editor");
+    if (!editor) return;
+    event.preventDefault();
+    const save = editor.querySelector("[type=submit]");
+    if (save.disabled) return;
+    const item = itemOf(editor);
+    const status = editor.querySelector(".note-status");
+    save.disabled = true;
+    status.textContent = "Enregistrement…";
+    try {
+      await saveNote(item, editor.elements.note.value);
+      closeEditor(item);
+      // Emptying a comment in the commented view drops the card from it.
+      if (readForm().commentaires) apply();
+    } catch {
+      status.textContent = "Pas enregistré, réessaie";
+      save.disabled = false;
+    }
+  });
+
+  // Ctrl+Entrée saves, Échap closes without saving.
+  feed.addEventListener("keydown", (event) => {
+    const editor = event.target.closest?.(".note-editor");
+    if (!editor) return;
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      editor.requestSubmit();
+    } else if (event.key === "Escape") {
+      const item = itemOf(editor);
+      closeEditor(item);
+      item.li.querySelector("[data-note-toggle]").focus();
+    }
+  });
+
+  // Leaving the page with a comment typed but not saved asks first.
+  addEventListener("beforeunload", (event) => {
+    const unsaved = [...feed.querySelectorAll(".note-editor")].some(
+      (editor) => editor.elements.note.value.trim() !== itemOf(editor).note
+    );
+    if (unsaved) event.preventDefault();
+  });
+
   // ---- Controls ---------------------------------------------------------
   // How many listings each furnished option holds, e.g. "Meublé (212)".
   for (const option of form.elements.meuble.options) {
@@ -311,6 +461,7 @@
     else field.value = params.get(name);
   }
   countFavs();
+  countNotes();
   form.addEventListener("input", apply);
   form.addEventListener("submit", (event) => event.preventDefault());
   reset.addEventListener("click", () => {

@@ -130,8 +130,8 @@ h1 {
 
 .tools button:hover { border-color: var(--accent); }
 
-/* "Favourites only" reads as a toggle button, filled while on. */
-.tools .fav-filter {
+/* "Favourites only" and "commented only" read as toggle buttons, filled while on. */
+.tools .toggle-filter {
   display: flex;
   align-items: center;
   gap: 0.45rem;
@@ -146,7 +146,7 @@ h1 {
   cursor: pointer;
 }
 
-.tools .fav-filter input {
+.tools .toggle-filter input {
   width: auto;
   min-height: 0;
   margin: 0;
@@ -154,8 +154,8 @@ h1 {
   accent-color: var(--accent-dark);
 }
 
-.tools .fav-filter:hover { border-color: var(--accent); }
-.tools .fav-filter:has(input:checked) { border-color: var(--accent); background: #f7e3d8; }
+.tools .toggle-filter:hover { border-color: var(--accent); }
+.tools .toggle-filter:has(input:checked) { border-color: var(--accent); background: #f7e3d8; }
 
 .count {
   display: flex;
@@ -219,6 +219,18 @@ h1 {
 
 .leaflet-popup-content strong { font-size: 1.05rem; }
 .pop-where, .pop-facts { color: var(--muted); }
+
+.pop-note {
+  margin-top: 0.2rem;
+  padding-left: 0.5rem;
+  border-left: 2px solid var(--accent);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 
 /* Wide screens: list on the left, map pinned on the right. */
 @media (min-width: 1100px) {
@@ -287,8 +299,14 @@ h2 a {
   gap: 0.8rem;
 }
 
-/* Star toggle, saved through board.js: hidden when the script does not run. */
-.fav {
+.actions {
+  display: flex;
+  flex: none;
+  gap: 0.4rem;
+}
+
+/* Comment and star toggles, saved through board.js: hidden when the script does not run. */
+.act {
   display: none;
   flex: none;
   place-items: center;
@@ -304,10 +322,11 @@ h2 a {
   transition: background-color 0.15s, color 0.15s, border-color 0.15s;
 }
 
-.js .fav { display: grid; }
-.fav:hover { border-color: var(--accent); color: var(--accent-dark); }
-.fav[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
-.fav:disabled { cursor: progress; }
+.js .act { display: grid; }
+.act:hover { border-color: var(--accent); color: var(--accent-dark); }
+.act[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-dark); }
+.fav[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.act:disabled { cursor: progress; }
 
 .gone {
   margin: 0 0 0.5rem;
@@ -344,6 +363,83 @@ h2 a {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+
+/* The user's own comment: read-only without the script, editable with it. */
+.note {
+  margin: 0 0 0.8rem;
+  padding: 0.55rem 0.7rem;
+  background: #f7efd9;
+  border-left: 3px solid var(--accent);
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}
+
+.note[hidden] { display: none; }
+
+.note-text {
+  margin: 0;
+  font-size: 0.92rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.note-actions {
+  display: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.9rem;
+  margin: 0.4rem 0 0;
+  font-size: 0.8rem;
+}
+
+.js .note-actions { display: flex; }
+.note.is-editing > .note-text,
+.note.is-editing > .note-actions { display: none; }
+
+.note-actions button {
+  padding: 0.25rem 0;
+  font: inherit;
+  color: var(--accent-dark);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  cursor: pointer;
+}
+
+.note-actions button.is-armed {
+  padding: 0.25rem 0.5rem;
+  background: var(--accent-dark);
+  color: #fff;
+  text-decoration: none;
+}
+
+.note-editor textarea {
+  display: block;
+  width: 100%;
+  min-height: 4.6rem;
+  max-height: 20rem;
+  field-sizing: content;
+  padding: 0.45rem 0.55rem;
+  font: inherit;
+  font-size: 1rem;
+  color: var(--ink);
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  resize: vertical;
+}
+
+.note-editor textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+
+.note-editor .note-actions button.primary {
+  padding: 0.35rem 0.8rem;
+  background: var(--accent-dark);
+  color: #fff;
+  text-decoration: none;
+}
+
+.note-editor .note-actions button:disabled { cursor: progress; opacity: 0.7; }
+.note-status { color: var(--muted); }
 
 .sources {
   display: flex;
