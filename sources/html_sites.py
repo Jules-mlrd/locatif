@@ -43,11 +43,11 @@ NEW_TAB_RE = re.compile(r"\((?:nouvel onglet|nouvelle fenêtre|new tab)\)", re.I
 class HtmlSite:
     name: str
     base: str
-    pages: Callable[[Criteria], list[str]]
+    # The page URLs of each search: a page with nothing new ends its search
+    # and the next one starts (furnished after unfurnished, one search per
+    # arrondissement...).
+    searches: Callable[[Criteria], list[list[str]]]
     id_re: re.Pattern[str]
-    # The pages are separate searches (one per arrondissement), not one list
-    # cut into pages: a page with nothing new does not mean the end.
-    split: bool = False
 
 
 def listing_id(site: HtmlSite, href: str) -> str | None:
@@ -144,15 +144,16 @@ def collector(site: HtmlSite):
         pager = Pager(site.name, newest_first=False)
         found = []
         seen: set[str] = set()
-        for url in site.pages(criteria):
-            pager.wait()
-            page_listings = parse_page(site, fetch_html(url))
-            new_listings = [item for item in page_listings if item["id"] not in seen]
-            pager.more(new_listings)  # remembers the ids; every page is read anyway
-            if not new_listings and not site.split:
-                break
-            seen.update(item["id"] for item in new_listings)
-            found.extend(new_listings)
+        for pages in site.searches(criteria):
+            for url in pages:
+                pager.wait()
+                page_listings = parse_page(site, fetch_html(url))
+                new_listings = [item for item in page_listings if item["id"] not in seen]
+                pager.more(new_listings)  # remembers the ids; every page is read anyway
+                if not new_listings:
+                    break
+                seen.update(item["id"] for item in new_listings)
+                found.extend(new_listings)
         pager.finish()
         return found
 
@@ -166,36 +167,40 @@ SITES = [
     HtmlSite(
         name="century21",
         base="https://www.century21.fr",
-        pages=lambda c: [
+        searches=lambda c: [[
             "https://www.century21.fr/annonces/f/location-appartement/v-paris/"
             f"s-0-/st-0-/b-{c.min_rent}-{c.max_rent}/"
-        ],
+        ]],
         id_re=re.compile(r"/trouver_logement/detail/(\d+)"),
     ),
+    # Studios have their own page; the "appartement" one starts at two rooms.
     HtmlSite(
         name="locservice",
         base="https://www.locservice.fr",
-        pages=lambda c: ["https://www.locservice.fr/paris-75/location-appartement.html"],
-        id_re=re.compile(r"/paris-75/location-appartement-paris-\d+/(\d+)"),
+        searches=lambda c: [
+            ["https://www.locservice.fr/paris-75/location-appartement.html"],
+            ["https://www.locservice.fr/paris-75/location-studio.html"],
+        ],
+        id_re=re.compile(r"/paris-75/location-(?:appartement|studio)-paris-\d+/(\d+)"),
     ),
     HtmlSite(
         name="paruvendu",
         base="https://www.paruvendu.fr",
-        pages=lambda c: [
+        searches=lambda c: [[
             "https://www.paruvendu.fr/immobilier/recherche/location/appartement/paris-75/"
             f"?rechpv=1&tt=5&tbApp=1&px1={c.max_rent}&lo=75" + (f"&p={page}" if page > 1 else "")
             for page in range(1, 11)
-        ],
+        ]],
         id_re=re.compile(r"/immobilier/location/appartement/(\d+)[A-Z0-9]*"),
     ),
     HtmlSite(
         name="entreparticuliers",
         base="https://www.entreparticuliers.com",
-        pages=lambda c: [
+        searches=lambda c: [[
             "https://www.entreparticuliers.com/annonces-immobilieres/location/appartement/paris-75"
             f"?prixMax={c.max_rent}" + (f"&page={page}" if page > 1 else "")
             for page in range(1, 11)
-        ],
+        ]],
         id_re=re.compile(r"/annonces-immobilieres/appartement/location/[^?#]*/ref-(\d+)"),
     ),
     # Not the same site as EntreParticuliers. Newest first, 15 per page: three
@@ -203,52 +208,56 @@ SITES = [
     HtmlSite(
         name="immo-entre-particuliers",
         base="https://paris.immo-entre-particuliers.com",
-        pages=lambda c: [
+        searches=lambda c: [[
             "https://paris.immo-entre-particuliers.com/annonces/ile-de-france-paris/location/appartement"
             + (f"/{page}" if page > 1 else "")
             for page in range(1, 4)
-        ],
+        ]],
         id_re=re.compile(r"/annonce-paris-paris-\d+(?:er|eme)/(\d+)-"),
     ),
     HtmlSite(
         name="lesiteimmo",
         base="https://www.lesiteimmo.com",
-        pages=lambda c: ["https://www.lesiteimmo.com/louer/appartement/paris-75"],
+        searches=lambda c: [["https://www.lesiteimmo.com/louer/appartement/paris-75"]],
         id_re=re.compile(r"/louer/appartement[^/]*/paris-\d+-\d+/(\d+)"),
     ),
     HtmlSite(
         name="orpi",
         base="https://www.orpi.com",
-        pages=lambda c: [
+        searches=lambda c: [[
             "https://www.orpi.com/location-immobiliere-paris-metropole/louer-appartement/"
             + (f"?page={page}" if page > 1 else "")
             for page in range(1, 4)
-        ],
+        ]],
         id_re=re.compile(r"/annonce-location-appartement-[^/]+-([0-9a-f-]{36})/"),
     ),
     HtmlSite(
         name="foncia",
         base="https://fr.foncia.com",
-        pages=lambda c: [
-            "https://fr.foncia.com/location/paris-75/appartement" + (f"/page-{page}" if page > 1 else "")
-            for page in range(1, 8)
+        # Furnished flats are a search of their own.
+        searches=lambda c: [
+            [
+                f"https://fr.foncia.com/location/paris-75/{kind}" + (f"/page-{page}" if page > 1 else "")
+                for page in range(1, 8)
+            ]
+            for kind in ("appartement", "appartement-meuble")
         ],
-        id_re=re.compile(r"/location/paris-75\d{3}/appartement/(\d+)\.htm"),
+        id_re=re.compile(r"/location/paris-75\d{3}/appartement(?:-meuble)?/(\d+)\.htm"),
     ),
     HtmlSite(
         name="citya",
         base="https://www.citya.com",
-        pages=lambda c: ["https://www.citya.com/annonces/location/appartement/paris-75"],
+        searches=lambda c: [["https://www.citya.com/annonces/location/appartement/paris-75"]],
         id_re=re.compile(r"/annonces/location/appartement/paris-[a-z0-9-]+/([A-Z0-9]+-\d+)"),
     ),
     HtmlSite(
         name="laforet",
         base="https://www.laforet.com",
-        pages=lambda c: [
+        searches=lambda c: [[
             "https://www.laforet.com/ville/location-appartement-paris-75000"
             + (f"?page={page}" if page > 1 else "")
             for page in range(1, 11)
-        ],
+        ]],
         id_re=re.compile(r"/agence-immobiliere/[^/]+/louer/paris[^/]*/[a-z0-9-]+-(\d{5,})"),
     ),
     # Crédit Agricole Immobilier: every Paris rental on one page (its agencies,
@@ -256,7 +265,7 @@ SITES = [
     HtmlSite(
         name="ca-immobilier",
         base="https://www.ca-immobilier.fr",
-        pages=lambda c: ["https://www.ca-immobilier.fr/louer/location/appartement/75056/Paris"],
+        searches=lambda c: [["https://www.ca-immobilier.fr/louer/location/appartement/75056/Paris"]],
         id_re=re.compile(r"/biens/location/([A-Z0-9]+/\d+)"),
     ),
     # IAD shows ~17 listings per search and no further pages: one search per
@@ -264,40 +273,39 @@ SITES = [
     HtmlSite(
         name="iad",
         base="https://www.iadfrance.fr",
-        pages=lambda c: [
-            "https://www.iadfrance.fr/annonces/paris-75/location/appartement",
+        searches=lambda c: [
+            ["https://www.iadfrance.fr/annonces/paris-75/location/appartement"],
             *(
-                f"https://www.iadfrance.fr/annonces/paris-750{n:02d}/location/appartement"
+                [f"https://www.iadfrance.fr/annonces/paris-750{n:02d}/location/appartement"]
                 for n in range(1, 21)
             ),
         ],
         id_re=re.compile(r"^/annonce/appartement-location-[^/]*paris[^/]*/r(\d+)"),
-        split=True,
     ),
     HtmlSite(
         name="safti",
         base="https://www.safti.fr",
-        pages=lambda c: ["https://www.safti.fr/annonces/location/appartement/paris-75"],
+        searches=lambda c: [["https://www.safti.fr/annonces/location/appartement/paris-75"]],
         id_re=re.compile(r"/annonces/location/appartement/paris-[a-z0-9-]+/(\d+)$"),
     ),
     # In'li (Action Logement): intermediate rents.
     HtmlSite(
         name="inli",
         base="https://www.inli.fr",
-        pages=lambda c: ["https://www.inli.fr/locations/offres/paris_d:75/"],
+        searches=lambda c: [["https://www.inli.fr/locations/offres/paris_d:75/"]],
         id_re=re.compile(r"/location-appartement-paris-75\d{3}/(PRV-\d+)"),
     ),
     # Sergic lists all of France on one page; only Paris flats match the id.
     HtmlSite(
         name="sergic",
         base="https://www.sergic.com",
-        pages=lambda c: ["https://www.sergic.com/rechercher-un-bien/?type=location"],
+        searches=lambda c: [["https://www.sergic.com/rechercher-un-bien/?type=location"]],
         id_re=re.compile(r"/annonces-immobilieres/location-\d+-pieces-[\d-]*?75\d{3}-paris-([a-z0-9-]+)/"),
     ),
     HtmlSite(
         name="cdc-habitat",
         base="https://www.cdc-habitat.fr",
-        pages=lambda c: ["https://www.cdc-habitat.fr/recherche/location/ile-de-france/paris"],
+        searches=lambda c: [["https://www.cdc-habitat.fr/recherche/location/ile-de-france/paris"]],
         id_re=re.compile(r"/annonces-immobilieres/location/ile-de-france/paris/paris/(\d+)"),
     ),
 ]
