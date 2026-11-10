@@ -49,9 +49,13 @@
       <label>Loyer max
         <input name="prix" type="number" inputmode="numeric" min="0" step="10" placeholder="{{ max_rent }} €">
       </label>
-      <label class="fav-filter">
+      <label class="toggle-filter">
         <input name="favoris" type="checkbox" value="1">
         <span>★ Favoris <span data-fav-count></span></span>
+      </label>
+      <label class="toggle-filter">
+        <input name="commentaires" type="checkbox" value="1">
+        <span>✎ Commentés <span data-note-count></span></span>
       </label>
       <p class="count">
         <span data-count>{{ total }} annonces</span>
@@ -65,7 +69,7 @@
       <p class="map-note">Points : position donnée par le site (Bien’ici, Orpi), à ~50 m près. Pastilles : nombre d’annonces par arrondissement, clique pour filtrer. Au survol d’une annonce, son arrondissement s’éclaire.</p>
     </section>
 
-    <ol class="feed">
+    <ol class="feed" data-note-max="{{ note_max }}">
       {% for item in listings %}
       <li id="{{ item.id }}" data-seen="{{ item.seen_ts }}"
           {%- if item.price %} data-price="{{ item.price }}"{% endif %}
@@ -92,8 +96,12 @@
                   {% if item.price %}{{ item.price }}&nbsp;€{% else %}Prix n.c.{% endif %}
                 </a>
               </h2>
-              <button type="button" class="fav" data-fav-toggle aria-pressed="{{ 'true' if item.favorite_at else 'false' }}"
-                      aria-label="Favori" title="{{ 'Retirer des favoris' if item.favorite_at else 'Ajouter aux favoris' }}">★</button>
+              <span class="actions">
+                <button type="button" class="act" data-note-toggle aria-pressed="{{ 'true' if item.note else 'false' }}"
+                        aria-label="Commentaire" title="{{ 'Modifier le commentaire' if item.note else 'Ajouter un commentaire' }}">✎</button>
+                <button type="button" class="act fav" data-fav-toggle aria-pressed="{{ 'true' if item.favorite_at else 'false' }}"
+                        aria-label="Favori" title="{{ 'Retirer des favoris' if item.favorite_at else 'Ajouter aux favoris' }}">★</button>
+              </span>
             </div>
             {% if item.gone_since %}<p class="gone">Plus vue sur les sites depuis le {{ item.gone_since }}</p>{% endif %}
             <p class="facts">
@@ -106,6 +114,13 @@
             {% if item.description %}
             <p class="desc">{{ item.description }}</p>
             {% endif %}
+            <div class="note" data-note{% if not item.note %} hidden{% endif %}>
+              <p class="note-text" data-note-text>{{ item.note or "" }}</p>
+              <p class="note-actions">
+                <button type="button" data-note-edit>Modifier</button>
+                <button type="button" data-note-delete>Supprimer</button>
+              </p>
+            </div>
             <p class="sources">
               <a class="open" href="{{ item.url }}" target="_blank" rel="noopener noreferrer">Voir sur {{ item.source | site }}</a>
               {% for other in item.also %}
