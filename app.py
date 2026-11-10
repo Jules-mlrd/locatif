@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hmac
 import os
 import re
 from datetime import datetime
@@ -50,22 +49,6 @@ app = Flask(__name__, static_folder="public/static", static_url_path="/static")
 @app.template_filter("site")
 def site_name(source: str | None) -> str:
     return SITE_NAMES.get(source or "", source or "")
-
-
-@app.before_request
-def require_password() -> Response | None:
-    expected = os.getenv("SITE_PASSWORD", "")
-    if not expected:
-        return None
-    auth = request.authorization
-    given = auth.password if auth and auth.password else ""
-    if hmac.compare_digest(given.encode(), expected.encode()):
-        return None
-    return Response(
-        "Mot de passe requis.",
-        401,
-        {"WWW-Authenticate": 'Basic realm="Locatif", charset="UTF-8"'},
-    )
 
 
 def arrondissement(postal_code: str | None) -> int | None:
