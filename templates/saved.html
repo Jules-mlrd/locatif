@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>{{ item.location or "Paris" }}{% if item.price %} · {{ item.price }} €{% endif %} — annonce sauvegardée</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="mast">
+    <p class="kicker"><a href="{{ url_for('index') }}?favoris=1">← Favoris</a> · annonce sauvegardée le {{ item.saved }}</p>
+    <h1>{% if item.price %}{{ item.price }}&nbsp;€{% else %}Prix n.c.{% endif %} · {{ item.location or "Paris" }}</h1>
+    <p class="lede">{{ item.title }}</p>
+  </header>
+
+  <main class="saved">
+    <p class="facts">
+      {% if item.furnished is not none %}<span class="furnished">{{ "Meublé" if item.furnished else "Non meublé" }}</span>{% endif %}
+      {% if item.rooms %}<span>{{ item.rooms }}</span>{% endif %}
+      {% if item.surface %}<span>{{ item.surface }}</span>{% endif %}
+      {% if item.price and item.area %}<span>{{ (item.price / item.area) | round | int }}&nbsp;€/m²</span>{% endif %}
+      {% if item.postal_code %}<span>{{ item.postal_code }}</span>{% endif %}
+    </p>
+    <p class="saved-dates">Trouvée le {{ item.seen }} · vue pour la dernière fois sur un site le {{ item.seen_last }}</p>
+    <p class="sources">
+      <a class="open" href="{{ item.url }}" target="_blank" rel="noopener noreferrer">Annonce d’origine sur {{ item.source | site }}</a>
+      {% for other in item.also %}
+      <a class="also" href="{{ other.url }}" target="_blank" rel="noopener noreferrer">{{ other.source | site }}</a>
+      {% endfor %}
+    </p>
+
+    {% if item.note %}
+    <div class="note"><p class="note-text">{{ item.note }}</p></div>
+    {% endif %}
+
+    {% if item.saved_photos %}
+    <section class="gallery" aria-label="Photos">
+      {% for n in range(item.saved_photos) %}
+      <a href="{{ saved_photo_url(item, n) }}" target="_blank">
+        <img src="{{ saved_photo_url(item, n) }}" alt="Photo {{ n + 1 }} sur {{ item.saved_photos }}"{% if n > 3 %} loading="lazy"{% endif %} decoding="async">
+      </a>
+      {% endfor %}
+    </section>
+    {% else %}
+    <p class="empty">Aucune photo n’a pu être enregistrée pour cette annonce.</p>
+    {% endif %}
+
+    {% set text = item.saved_description or item.description %}
+    {% if text %}
+    <section class="saved-text">
+      <h2>L’annonce</h2>
+      <p>{{ text }}</p>
+    </section>
+    {% endif %}
+  </main>
+</body>
+</html>

@@ -268,6 +268,21 @@ article {
   aspect-ratio: 4 / 3;
 }
 
+/* The site deleted the photo (ad removed): a plain frame, not a broken image. */
+.photo.is-missing {
+  display: grid;
+  place-items: center;
+}
+
+.photo.is-missing img { display: none; }
+
+.photo.is-missing::after {
+  content: "Photo indisponible";
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
 .body { min-width: 0; }
 .meta {
   display: flex;
@@ -326,7 +341,16 @@ h2 a {
 .act:hover { border-color: var(--accent); color: var(--accent-dark); }
 .act[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-dark); }
 .fav[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.fav.is-armed { background: var(--ink); border-color: var(--ink); color: #fff; }
 .act:disabled { cursor: progress; }
+
+/* Unstarring a saved flat deletes its copy: the first tap asks first. */
+.fav-confirm {
+  margin: 0 0 0.5rem;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.82rem;
+  color: var(--accent-dark);
+}
 
 .gone {
   margin: 0 0 0.5rem;
@@ -451,17 +475,24 @@ h2 a {
   font-size: 0.8rem;
 }
 
-.sources a:not(.open) {
+.sources a.also {
   color: var(--muted);
 }
 
-.sources a:not(.open)::before {
+.sources a.also::before {
   content: "aussi sur ";
 }
 
-.sources a:not(.open) ~ a:not(.open)::before {
+.sources a.also ~ a.also::before {
   content: "· ";
 }
+
+.saved-link {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.saved-pending { color: var(--muted); }
 
 .open {
   font-family: ui-sans-serif, system-ui, sans-serif;
@@ -471,6 +502,62 @@ h2 a {
 }
 
 a { color: var(--accent-dark); }
+
+/* Saved copy of a favourite: its photos, then its text. */
+.saved {
+  display: grid;
+  gap: 1rem;
+  margin-bottom: 4rem;
+}
+
+.saved .facts,
+.saved .sources,
+.saved .note,
+.saved .empty { margin: 0; }
+
+.saved-dates {
+  margin: 0;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  gap: 0.6rem;
+}
+
+.gallery a {
+  display: block;
+  background: #e7ddd0;
+}
+
+.gallery img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+
+.saved-text {
+  max-width: 44rem;
+  padding: 1rem 1.2rem;
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+
+.saved-text h2 {
+  margin: 0 0 0.6rem;
+  font-size: 1.2rem;
+  letter-spacing: -0.01em;
+}
+
+.saved-text p {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
 
 @media (max-width: 720px) {
   .js .tools { display: grid; grid-template-columns: 1fr 1fr; }

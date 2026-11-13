@@ -50,7 +50,9 @@ def parse_listings(html: str, criteria: Criteria) -> list[dict]:
         price_el = card.select_one(".item-price")
         tags = " | ".join(clean(li.get_text()) for li in card.select(".item-tags li"))
         description_el = card.select_one(".item-description")
-        img = card.select_one("img[src]")
+        # Relative when the ad has no photo ("/images/visuels/visuel-nophoto.png"),
+        # which make_listing then drops.
+        photos = [urljoin("https://www.pap.fr", img["src"]) for img in card.select("img[src]")]
 
         found.append(
             make_listing(
@@ -63,7 +65,7 @@ def parse_listings(html: str, criteria: Criteria) -> list[dict]:
                 rooms=parse_rooms(tags),
                 title=location,
                 description=description_el.get_text() if description_el else "",
-                image=img.get("src") if img else None,
+                photos=photos,
                 furnished=find_furnished(href.replace("-", " "), card.get_text(" ")),
             )
         )

@@ -20,6 +20,7 @@ FIELDS = (
     "location",
     "postal_code",
     "image",
+    "photos",
     "source",
     "lat",
     "lng",
@@ -27,7 +28,9 @@ FIELDS = (
 )
 # Values a run may not know (no position on this site, furnished read from the
 # detail page on an earlier run): an empty value never erases a known one.
-KEEP_IF_MISSING = {"lat", "lng", "furnished"}
+KEEP_IF_MISSING = {"lat", "lng", "furnished", "photos"}
+# Pictures a favourite's copy may hold; the board serves no other type (no SVG).
+IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"}
 # Listings not seen on any site for this long drop off the board.
 BOARD_WINDOW = "7 days"
 # The board shows only the newest flats; favourites and flats with a note
@@ -148,17 +151,140 @@ def mark_notified(conn: psycopg.Connection, listing_ids: list[str]) -> None:
 
 
 def set_favorite(conn: psycopg.Connection, listing_id: str, favorite: bool) -> bool:
-    """Star or unstar a flat on the board. False when no such board row exists."""
-    row = conn.execute(
-        """
-        UPDATE listings
-        SET favorite_at = CASE WHEN %(favorite)s THEN coalesce(favorite_at, now()) END
-        WHERE id = %(id)s AND dup_of IS NULL
-        RETURNING id
-        """,
-        {"id": listing_id, "favorite": favorite},
-    ).fetchone()
+    """Star or unstar a flat on the board. False when no such board row exists.
+
+    Unstarring deletes the flat's saved copy, photos included.
+    """
+    with conn.transaction():
+        row = conn.execute(
+            """
+            UPDATE listings
+            SET favorite_at = CASE WHEN %(favorite)s THEN coalesce(favorite_at, now()) END
+            WHERE id = %(id)s AND dup_of IS NULL
+            RETURNING id
+            """,
+            {"id": listing_id, "favorite": favorite},
+        ).fetchone()
+        if row is not None and not favorite:
+            conn.execute("DELETE FROM saved_listings WHERE listing_id = %s", (listing_id,))
     return row is not None
+
+
+def favorites_to_save(conn: psycopg.Connection, limit: int) -> list[dict[str, Any]]:
+    """Starred flats without a saved copy, then those whose searches now show
+    more photos than when they were saved; with their copies on other sites."""
+    return conn.execute(
+        """
+        SELECT l.*, coalesce(cardinality(l.photos), 0) AS search_photos,
+               coalesce((
+                   SELECT jsonb_agg(jsonb_build_object(
+                              'id', d.id, 'source', d.source, 'url', d.url, 'image', d.image,
+                              'photos', d.photos, 'description', d.description)
+                          ORDER BY d.first_seen)
+                   FROM listings d WHERE d.dup_of = l.id
+               ), '[]') AS copies
+        FROM listings l
+        LEFT JOIN saved_listings s ON s.listing_id = l.id
+        WHERE l.favorite_at IS NOT NULL AND l.dup_of IS NULL
+          AND (s.listing_id IS NULL OR coalesce(cardinality(l.photos), 0) > s.search_photos)
+        ORDER BY s.listing_id IS NOT NULL, l.favorite_at
+        LIMIT %s
+        """,
+        (limit,),
+    ).fetchall()
+
+
+def save_copy(
+    conn: psycopg.Connection,
+    listing_id: str,
+    description: str,
+    photos: list[tuple[str, bytes, str]],
+    search_photos: int,
+) -> bool:
+    """Store a favourite's text and photos (content type, bytes, source URL).
+
+    A copy already there is replaced only by one holding more photos; either
+    way it records how many photos the searches showed, so it is not tried
+    again until they show more. False when nothing new was stored, or the star
+    was removed meanwhile.
+    """
+    with conn.transaction():
+        old = conn.execute(
+            """
+            SELECT (SELECT count(*) FROM saved_photos p WHERE p.listing_id = s.listing_id) AS photos
+            FROM saved_listings s WHERE s.listing_id = %s
+            """,
+            (listing_id,),
+        ).fetchone()
+        if old is not None:
+            if len(photos) <= old["photos"]:
+                conn.execute(
+                    "UPDATE saved_listings SET search_photos = %s WHERE listing_id = %s",
+                    (search_photos, listing_id),
+                )
+                return False
+            conn.execute("DELETE FROM saved_listings WHERE listing_id = %s", (listing_id,))
+        row = conn.execute(
+            """
+            INSERT INTO saved_listings (listing_id, description, search_photos)
+            SELECT id, %(description)s, %(search_photos)s FROM listings
+            WHERE id = %(id)s AND favorite_at IS NOT NULL
+            ON CONFLICT (listing_id) DO NOTHING
+            RETURNING listing_id
+            """,
+            {"id": listing_id, "description": description or None, "search_photos": search_photos},
+        ).fetchone()
+        if row is None:
+            return False
+        with conn.cursor() as cur:
+            cur.executemany(
+                """
+                INSERT INTO saved_photos (listing_id, position, content_type, data, source_url)
+                VALUES (%s, %s, %s, %s, %s)
+                """,
+                [
+                    (listing_id, position, content_type, data, url)
+                    for position, (content_type, data, url) in enumerate(photos)
+                ],
+            )
+    return True
+
+
+def drop_orphan_copies(conn: psycopg.Connection) -> int:
+    """Copies of flats no longer starred: unstarring deletes them, this catches a
+    copy the watch stored while the star was being removed."""
+    return conn.execute(
+        """
+        DELETE FROM saved_listings s USING listings l
+        WHERE s.listing_id = l.id AND l.favorite_at IS NULL
+        """
+    ).rowcount
+
+
+def get_saved(conn: psycopg.Connection, listing_id: str) -> dict[str, Any] | None:
+    """A favourite's saved copy with its board row, or None."""
+    return conn.execute(
+        """
+        SELECT l.*, s.saved_at, s.description AS saved_description,
+               (SELECT count(*) FROM saved_photos p WHERE p.listing_id = l.id) AS saved_photos,
+               coalesce((
+                   SELECT jsonb_agg(jsonb_build_object('source', d.source, 'url', d.url) ORDER BY d.source)
+                   FROM listings d WHERE d.dup_of = l.id
+               ), '[]') AS also,
+               greatest(l.last_seen, (SELECT max(d.last_seen) FROM listings d WHERE d.dup_of = l.id))
+                   AS seen_until
+        FROM saved_listings s JOIN listings l ON l.id = s.listing_id
+        WHERE s.listing_id = %s
+        """,
+        (listing_id,),
+    ).fetchone()
+
+
+def get_saved_photo(conn: psycopg.Connection, listing_id: str, position: int) -> dict[str, Any] | None:
+    return conn.execute(
+        "SELECT content_type, data FROM saved_photos WHERE listing_id = %s AND position = %s",
+        (listing_id, position),
+    ).fetchone()
 
 
 def set_note(conn: psycopg.Connection, listing_id: str, note: str) -> bool:
@@ -175,10 +301,14 @@ def set_note(conn: psycopg.Connection, listing_id: str, note: str) -> bool:
 
 
 def list_listings(conn: psycopg.Connection) -> list[dict[str, Any]]:
-    """Board rows: one per flat, with the other sites it is also listed on."""
+    """Board rows: one per flat, with the other sites it is also listed on and,
+    for a favourite, when its copy was saved and how many photos it holds."""
     return conn.execute(
         f"""
-        SELECT * FROM (
+        SELECT board.*,
+               (SELECT s.saved_at FROM saved_listings s WHERE s.listing_id = board.id) AS saved_at,
+               (SELECT count(*) FROM saved_photos p WHERE p.listing_id = board.id) AS saved_photos
+        FROM (
         SELECT l.*,
                coalesce(l.lat, (array_agg(d.lat) FILTER (WHERE d.lat IS NOT NULL))[1]) AS lat,
                coalesce(l.lng, (array_agg(d.lng) FILTER (WHERE d.lat IS NOT NULL))[1]) AS lng,

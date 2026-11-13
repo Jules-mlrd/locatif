@@ -11,6 +11,8 @@ from sources.common import fetch, find_postal, make_listing
 from sources.pacing import Pager
 
 SEARCH_URL = "https://www.bienici.com/realEstateAds.json?filters="
+# One ad, as its page loads it: every photo and the whole text.
+AD_URL = "https://www.bienici.com/realEstateAd.json?id="
 PARIS_ZONE = "-7444"  # OSM relation of the City of Paris
 
 
@@ -28,6 +30,12 @@ def position(ad: dict) -> dict[str, float]:
     if not point or (blur.get("radius") or 0) > 500:
         return {}
     return {"lat": point["lat"], "lng": point["lon"]}
+
+
+def ad_details(ad_id: str) -> tuple[list[str], str]:
+    """Photo URLs and full description of one ad (the search cuts the text)."""
+    ad = fetch(AD_URL + quote(ad_id)).json()
+    return [photo.get("url") for photo in ad.get("photos") or []], ad.get("description") or ""
 
 
 def collect(criteria: Criteria) -> list[dict]:
@@ -55,7 +63,6 @@ def collect(criteria: Criteria) -> list[dict]:
         ads = fetch(SEARCH_URL + quote(json.dumps(filters)), fresh=True).json().get("realEstateAds", [])
         page_listings = []
         for ad in ads:
-            photos = ad.get("photos") or []
             page_listings.append(
                 make_listing(
                     "bienici",
@@ -67,7 +74,7 @@ def collect(criteria: Criteria) -> list[dict]:
                     rooms=ad.get("roomsQuantity"),
                     title=ad.get("title"),
                     description=ad.get("description"),
-                    image=photos[0].get("url") if photos else None,
+                    photos=[photo.get("url") for photo in ad.get("photos") or []],
                     furnished=ad.get("isFurnished"),
                     **position(ad),
                 )
