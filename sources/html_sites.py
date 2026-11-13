@@ -68,13 +68,17 @@ def card_for(site: HtmlSite, link: Tag, ext_id: str) -> Tag:
     return node
 
 
-def card_image(site: HtmlSite, card: Tag) -> str | None:
+def card_images(site: HtmlSite, card: Tag) -> list[str]:
+    """Every picture of the card, lazy-loaded ones included. Logos (Laforêt's
+    "Favoriz" badge comes first) are dropped by make_listing."""
+    photos = []
     for img in card.find_all("img"):
         for attr in ("data-src", "data-original", "src"):
             value = img.get(attr)
             if value and not value.startswith("data:") and not value.endswith(".svg"):
-                return urljoin(site.base, value)
-    return None
+                photos.append(urljoin(site.base, value))
+                break
+    return photos
 
 
 def card_title(card: Tag, link: Tag) -> str:
@@ -130,7 +134,7 @@ def parse_page(site: HtmlSite, html: str) -> list[dict]:
                 rooms=parse_rooms(text),
                 title=card_title(card, link),
                 description=card_description(text),
-                image=card_image(site, card),
+                photos=card_images(site, card),
                 furnished=find_furnished(text, link["href"].replace("-", " ")),
                 **card_coords(card),
             )

@@ -15,6 +15,7 @@ from dotenv import load_dotenv
 
 from criteria import Criteria
 from notify import notify_new_listings
+from saved import save_favorites
 from sources import SOURCES, collect_all, pacing
 from sources.details import fill_furnished
 from store import connect, list_unnotified, mark_notified, needs_details, upsert_listing
@@ -62,6 +63,15 @@ def run_once(
             else:
                 print(f"{len(pending)} annonce(s) marquée(s) comme vues sans alerte.")
             mark_notified(conn, [item["id"] for item in pending])
+
+        # A copy of each new favourite, photos included, before its ad goes.
+        # After the alerts, which must not wait; a failure here only delays it.
+        try:
+            saved, photos = save_favorites(conn)
+            if saved:
+                print(f"{saved} favori(s) sauvegardé(s), {photos} photo(s).")
+        except Exception as exc:
+            print(f"Sauvegarde des favoris : ÉCHEC {type(exc).__name__}: {exc}"[:300])
     # Listings are stored: the pages walked this run need not be read again.
     pacing.commit(started)
     if errors and not results:

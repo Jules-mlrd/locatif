@@ -39,6 +39,10 @@ def parse_listings(html: str) -> list[dict]:
         price = (item.get("offers") or {}).get("price")
         area = (item.get("floorSize") or {}).get("value")
         images = item.get("image") or []
+        if not isinstance(images, list):
+            images = [images]
+        # Each photo is listed twice, "1_small.jpg" then "1.jpg": keep the large ones.
+        large = [url for url in images if isinstance(url, str) and not url.endswith("_small.jpg")]
         description = item.get("description") or ""
         found.append(
             make_listing(
@@ -51,7 +55,7 @@ def parse_listings(html: str) -> list[dict]:
                 rooms=item.get("numberOfRooms"),
                 title=item.get("name"),
                 description=description,
-                image=images[0] if isinstance(images, list) and images else None,
+                photos=large or images,
                 furnished=find_furnished(description),
             )
         )

@@ -261,8 +261,24 @@
     li.classList.add("flash");
   });
 
+  // ---- Photos -----------------------------------------------------------
+  // A photo the site has deleted (ad removed) leaves a plain frame, not a broken image.
+  const photoFailed = (img) => img.closest(".photo")?.classList.add("is-missing");
+  feed.addEventListener(
+    "error",
+    (event) => {
+      if (event.target.matches?.(".photo img")) photoFailed(event.target);
+    },
+    true
+  );
+  for (const img of feed.querySelectorAll(".photo img")) {
+    if (img.complete && img.naturalWidth === 0) photoFailed(img);
+  }
+
   // ---- Favourites -------------------------------------------------------
   // Stored in the database, so a star set on the phone shows on the PC too.
+  // The watch then saves a copy of the flat (photos and text), which
+  // unstarring deletes.
   const favCount = form.querySelector("[data-fav-count]");
   const countFavs = () => {
     favCount.textContent = `(${items.filter((i) => i.fav).length})`;
@@ -276,11 +292,57 @@
     countFavs();
   }
 
+  // Once the server took the change: a new star waits for the watch's copy;
+  // an unstarred flat lost its copy and gets the site's photo and link back.
+  function showCopy(item, fav) {
+    const sources = item.li.querySelector(".sources");
+    sources.querySelector(".saved-link, .saved-pending")?.remove();
+    if (fav) {
+      const pending = document.createElement("span");
+      pending.className = "saved-pending";
+      pending.textContent = "Sauvegarde au prochain passage de la veille";
+      sources.querySelector(".open").after(pending);
+      return;
+    }
+    delete item.li.dataset.saved;
+    const photo = item.li.querySelector(".photo");
+    const img = photo?.querySelector("img");
+    if (!img || !img.getAttribute("src").startsWith("/photo/")) return;
+    if (!img.dataset.remoteSrc) {
+      photo.remove();
+      return;
+    }
+    photo.classList.remove("is-missing");
+    photo.href = item.li.querySelector("a.open").href;
+    photo.target = "_blank";
+    photo.rel = "noopener noreferrer";
+    img.src = img.dataset.remoteSrc;
+  }
+
+  // Deleting a saved copy takes a second tap, like deleting a comment.
+  const favTimers = new WeakMap();
+  function disarmFav(button) {
+    clearTimeout(favTimers.get(button));
+    button.classList.remove("is-armed");
+    button.closest("li").querySelector(".fav-confirm")?.remove();
+  }
+
   feed.addEventListener("click", async (event) => {
     const button = event.target.closest("[data-fav-toggle]");
     if (!button || button.disabled) return;
     const item = items.find((i) => i.li.contains(button));
     const fav = !item.fav;
+    if (!fav && item.li.dataset.saved && !button.classList.contains("is-armed")) {
+      button.classList.add("is-armed");
+      const hint = document.createElement("p");
+      hint.className = "fav-confirm";
+      hint.setAttribute("role", "status");
+      hint.textContent = "Retirer le favori supprime sa sauvegarde (photos et texte). Touche ★ à nouveau pour confirmer.";
+      item.li.querySelector(".headline").after(hint);
+      favTimers.set(button, setTimeout(() => disarmFav(button), 6000));
+      return;
+    }
+    disarmFav(button);
     setFav(item, fav);
     button.disabled = true;
     try {
@@ -291,6 +353,7 @@
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       button.title = fav ? "Retirer des favoris" : "Ajouter aux favoris";
+      showCopy(item, fav);
     } catch {
       setFav(item, !fav);
       button.title = "Pas enregistré, réessaie";

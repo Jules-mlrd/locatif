@@ -78,11 +78,18 @@
           {%- if item.arr %} data-arr="{{ item.arr }}"{% endif %}
           {%- if item.furnished is not none %} data-furnished="{{ 'oui' if item.furnished else 'non' }}"{% endif %}
           {%- if item.favorite_at %} data-fav="1"{% endif %}
+          {%- if item.saved_at %} data-saved="1"{% endif %}
           {%- if item.lat and item.lng %} data-lat="{{ item.lat }}" data-lng="{{ item.lng }}"{% endif %}>
         <article>
-          {% if item.image %}
+          {% if item.photo %}
+          {# A saved favourite shows its own copy; other photos come from the sites,
+             asked for without a Referer (Zimo's image host refuses other sites'). #}
+          {% if item.saved_photos %}
+          <a class="photo" href="{{ url_for('saved_listing', listing_id=item.id) }}">
+          {% else %}
           <a class="photo" href="{{ item.url }}" target="_blank" rel="noopener noreferrer">
-            <img src="{{ item.image }}" alt="" loading="lazy" decoding="async">
+          {% endif %}
+            <img src="{{ item.photo }}"{% if item.image %} data-remote-src="{{ item.image }}"{% endif %} alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">
           </a>
           {% endif %}
           <div class="body">
@@ -123,8 +130,13 @@
             </div>
             <p class="sources">
               <a class="open" href="{{ item.url }}" target="_blank" rel="noopener noreferrer">Voir sur {{ item.source | site }}</a>
+              {% if item.saved_at %}
+              <a class="saved-link" href="{{ url_for('saved_listing', listing_id=item.id) }}">Annonce sauvegardée{% if item.saved_photos %} · {{ item.saved_photos }} photo{{ "s" if item.saved_photos > 1 }}{% endif %}</a>
+              {% elif item.favorite_at %}
+              <span class="saved-pending">Sauvegarde au prochain passage de la veille</span>
+              {% endif %}
               {% for other in item.also %}
-              <a href="{{ other.url }}" target="_blank" rel="noopener noreferrer">{{ other.source | site }}</a>
+              <a class="also" href="{{ other.url }}" target="_blank" rel="noopener noreferrer">{{ other.source | site }}</a>
               {% endfor %}
             </p>
           </div>

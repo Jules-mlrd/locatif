@@ -54,6 +54,18 @@ EITHER_RE = re.compile(
 OUTSIDE_PARIS_RE = re.compile(
     r"\b(?:7[78]|9[1-5])\d{3}\b|\b[A-Z][A-Z' -]{2,} (?:7[78]|9[1-5])\b(?!\s*(?:m\b|m²|m2|€|,\d))"
 )
+# Pictures that are not the flat: PAP's "visuel-nophoto.png", Laforêt's
+# "logo-laforet-favoriz-location.jpg" badge, ParuVendu's lazy-load
+# "transparent_1x1.png", the agent's face on IAD ("profile-picture") and Safti
+# ("agent-photo"), site artwork under /_next/, a site's share picture
+# ("/brand/og-image.jpg") or icon ("favicon-256x256.png").
+NO_PHOTO_RE = re.compile(
+    r"no[-_]?photo|novisu|placeholder|transparent|1x1|spacer|avatar|profile[-_]?picture|"
+    r"agent[-_]?(?:photo|pic)|/_next/|/pictos?/|/brand/|og[-_]image|favicon|apple-touch-icon|"
+    r"(?:^|[/_-])logos?(?:[/_.-]|$)",
+    re.I,
+)
+MAX_PHOTOS = 20
 
 
 def fetch(url: str, *, timeout: int = 30, fresh: bool = False) -> requests.Response:
@@ -149,6 +161,26 @@ def find_furnished(*texts: str | None) -> bool | None:
     return None
 
 
+def clean_photos(urls: list[Any]) -> list[str]:
+    """The flat's photo URLs: absolute, no logo or "no photo" picture, no repeat."""
+    photos: list[str] = []
+    for url in urls:
+        if not isinstance(url, str):
+            continue
+        url = url.strip()
+        if url.startswith("//"):
+            url = "https:" + url
+        if (
+            not url.startswith(("https://", "http://"))
+            or url.split("?")[0].lower().endswith(".svg")
+            or NO_PHOTO_RE.search(url)
+        ):
+            continue
+        if url not in photos:
+            photos.append(url)
+    return photos[:MAX_PHOTOS]
+
+
 def make_listing(
     source: str,
     ext_id: str,
@@ -161,13 +193,17 @@ def make_listing(
     title: str | None = None,
     description: str | None = None,
     image: str | None = None,
+    photos: list[str] | None = None,
     lat: float | None = None,
     lng: float | None = None,
     furnished: bool | None = None,
 ) -> dict[str, Any]:
+    """`image` is the card's photo; `photos` every photo the search shows, kept
+    so a favourite's copy can be saved even once the ad is gone."""
     location = paris_label(postal_code)
     if furnished is None:
         furnished = find_furnished(title, description)
+    gallery = clean_photos([image, *(photos or [])])
     return {
         "id": f"{source}-{ext_id}",
         "url": url,
@@ -179,7 +215,8 @@ def make_listing(
         "area": area,
         "location": location,
         "postal_code": postal_code,
-        "image": image,
+        "image": gallery[0] if gallery else None,
+        "photos": gallery if len(gallery) > 1 else None,
         "source": source,
         "lat": lat,
         "lng": lng,

@@ -8,9 +8,18 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
-from flask import Flask, Response, render_template, request
+from flask import Flask, Response, abort, render_template, request, url_for
 
-from store import NOTE_MAX, connect, list_listings, set_favorite, set_note
+from store import (
+    IMAGE_TYPES,
+    NOTE_MAX,
+    connect,
+    get_saved,
+    get_saved_photo,
+    list_listings,
+    set_favorite,
+    set_note,
+)
 
 load_dotenv()
 
@@ -68,6 +77,15 @@ def format_seen(value: datetime | None) -> str:
     return value.astimezone(PARIS).strftime("%d/%m %H:%M")
 
 
+@app.template_global()
+def saved_photo_url(item: dict, position: int) -> str:
+    """A photo of the flat's saved copy. The version changes when the copy is
+    saved again, so a browser never shows an older one."""
+    return url_for(
+        "saved_photo", listing_id=item["id"], position=position, v=int(item["saved_at"].timestamp())
+    )
+
+
 @app.get("/")
 def index():
     with connect() as conn:
@@ -81,6 +99,8 @@ def index():
         row["rooms_n"] = rooms_count(row.get("rooms"))
         # Kept only because it is starred or has a note: no site has shown it for a week.
         row["gone_since"] = format_seen(row["seen_until"]) if row.get("gone") else ""
+        # The saved copy's first photo stays when the site drops the ad.
+        row["photo"] = saved_photo_url(row, 0) if row.get("saved_photos") else row.get("image")
         sites.add(row["source"])
         sites.update(other["source"] for other in row["also"])
     return render_template(
@@ -122,6 +142,39 @@ def comment():
     with connect() as conn:
         found = set_note(conn, data["id"], data["note"])
     return Response(status=204 if found else 404)
+
+
+# Ids may hold a slash (Crédit Agricole's "ca-immobilier-C3A/60813").
+@app.get("/annonce/<path:listing_id>")
+def saved_listing(listing_id: str):
+    """A favourite as the watch saved it: photos and text, kept after the ad is gone."""
+    with connect() as conn:
+        item = get_saved(conn, listing_id)
+    if item is None:
+        abort(404)
+    item["saved"] = format_seen(item["saved_at"])
+    item["seen"] = format_seen(item.get("first_seen"))
+    item["seen_last"] = format_seen(item.get("seen_until"))
+    return render_template("saved.html", item=item)
+
+
+@app.get("/photo/<path:listing_id>/<int:position>")
+def saved_photo(listing_id: str, position: int):
+    with connect() as conn:
+        photo = get_saved_photo(conn, listing_id, position)
+    if photo is None or photo["content_type"] not in IMAGE_TYPES:
+        abort(404)
+    return Response(
+        bytes(photo["data"]),
+        mimetype=photo["content_type"],
+        headers={
+            # The URL changes with each copy (?v=); "private" keeps the photo
+            # out of Vercel's CDN, so unstarring really deletes it.
+            "Cache-Control": "private, max-age=31536000, immutable",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'",
+        },
+    )
 
 
 def main() -> None:

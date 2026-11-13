@@ -56,7 +56,7 @@ def parse_page(site: str, html: str) -> list[dict]:
                 rooms=raw.get("nbroom") or parse_rooms(" ".join(facts.get("keyfacts") or [])),
                 title=facts.get("title"),
                 description=text.get("description"),
-                image=images[0].get("url") if images else None,
+                photos=[image.get("url") for image in images],
                 furnished=find_furnished(
                     facts.get("title"),
                     text.get("headline"),

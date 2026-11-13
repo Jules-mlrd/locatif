@@ -84,7 +84,7 @@ def ad_listing(ad: dict) -> dict | None:
         return None  # not a rental (or a promoted link)
     location = ad.get("location") or {}
     images = ad.get("images") or {}
-    image = next(iter(images.get("urls_large") or images.get("urls") or []), None) or images.get("thumb_url")
+    photos = images.get("urls_large") or images.get("urls") or [images.get("thumb_url")]
     price = number(ad.get("price"))
     area = number(attribute(ad, "square").get("value"))
     rooms = number(attribute(ad, "rooms").get("value"))
@@ -98,7 +98,7 @@ def ad_listing(ad: dict) -> dict | None:
         rooms=int(rooms) if rooms else None,
         title=clean(ad.get("subject")),
         description=clean(ad.get("body")),
-        image=image,
+        photos=photos,
         furnished=furnished(ad),
     )
 
