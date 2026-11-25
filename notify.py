@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import time
+from email.header import Header
 
 import requests
 from dotenv import load_dotenv
@@ -24,11 +25,14 @@ def send_ntfy(
     title: str = "Locatif",
     click: str | None = None,
     tags: str = "house",
-    priority: str = "default",
+    # High: the phone shows it as a pop-up and rings, as for a new flat.
+    priority: str = "high",
 ) -> None:
     server, topic = ntfy_config()
     headers = {
-        "Title": title.encode("latin-1", "replace").decode("latin-1"),
+        # Headers are Latin-1: the title goes RFC 2047-encoded, which ntfy
+        # decodes, so "rétablie" and "—" arrive intact.
+        "Title": Header(title, "utf-8").encode(),
         "Tags": tags,
         "Priority": priority,
     }
@@ -89,7 +93,6 @@ def notify_listing(item: dict, published: float | None = None, site_url: str | N
         title="Nouvelle location",
         click=item.get("url") or site_url,
         tags="house,tada",
-        priority="high",
     )
 
 
@@ -121,7 +124,6 @@ def notify_new_listings(
         title=f"{len(listings)} nouvelles locations",
         click=site_url or listings[0].get("url"),
         tags="house",
-        priority="high",
     )
 
 
