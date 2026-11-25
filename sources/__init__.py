@@ -5,46 +5,42 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+import zone
 from criteria import Criteria, rent_in_budget
-from sources import acheter_louer, aviv, bienici, html_sites, leboncoin_mail, leboncoin_pages, pacing, pap, zimo
-from sources.common import COLOC_RE, NOT_A_HOME_RE, OUTSIDE_PARIS_RE, WANTED_RE
+from sources import bienici, html_sites, leboncoin_mail, leboncoin_pages, pacing, pap, zimo
+from sources.common import COLOC_RE, ELSEWHERE_RE, NOT_A_HOME_RE, WANTED_RE
 
 Collector = Callable[[Criteria], list[dict]]
 
 SOURCES: dict[str, Collector] = {
     "pap": pap.collect,
     "bienici": bienici.collect,
-    "seloger": aviv.collector("seloger"),
-    "logic-immo": aviv.collector("logic-immo"),
     **{site.name: html_sites.collector(site) for site in html_sites.SITES},
-    "acheter-louer": acheter_louer.collect,
     "leboncoin": leboncoin_mail.collect,
     "leboncoin-pages": leboncoin_pages.collect,
     "zimo": zimo.collect,
 }
+# SeLoger and Logic-Immo answer with a DataDome bot check since November 2026:
+# not read, their ads come through Zimo.
 # A run starts every 3 minutes (pacing.TICK): a new listing must reach the
 # phone within 20. The portals sorted newest first cost one page per run while
 # nothing is new, and the Leboncoin mails nothing: they are read every run.
-EVERY_RUN = {"pap", "bienici", "seloger", "logic-immo", "leboncoin", "leboncoin-pages"}
-# The others, read in full each time, every 15 minutes; Zimo's 20 searches
-# once an hour. Seconds between two reads.
+EVERY_RUN = {"pap", "bienici", "leboncoin", "leboncoin-pages"}
+# The others, read in full each time, every 15 minutes; Zimo's searches
+# every zimo.EVERY. Seconds between two reads.
 INTERVALS = {name: 15 * 60 for name in SOURCES if name not in EVERY_RUN} | {"zimo": zimo.EVERY}
 
 
 def matches(listing: dict, criteria: Criteria) -> bool:
     if not rent_in_budget(listing.get("price"), criteria):
         return False
+    if (listing.get("area") or criteria.min_area) < criteria.min_area:
+        return False
+    if criteria.unfurnished_only and listing.get("furnished") is True:
+        return False
     text = f"{listing.get('title') or ''} {listing.get('description') or ''}"
-    # Search URLs are all scoped to Paris. Some portals omit the postcode in
-    # their result cards; keep those candidates instead of losing valid homes,
-    # unless the card names a suburb (Century 21 mixes in Neuilly, Saint-Ouen...).
-    # When a postcode is present, still enforce Paris intramuros strictly.
-    if criteria.intramuros_only:
-        postal_code = listing.get("postal_code")
-        if postal_code and not postal_code.startswith(("750", "75116")):
-            return False
-        if not postal_code and OUTSIDE_PARIS_RE.search(text):
-            return False
+    if not in_zone(listing, text):
+        return False
     if not criteria.include_colocation and COLOC_RE.search(text):
         return False
     # Someone looking for a flat, not offering one.
@@ -53,6 +49,19 @@ def matches(listing: dict, criteria: Criteria) -> bool:
     if not listing.get("rooms") and NOT_A_HOME_RE.search(listing.get("title") or ""):
         return False
     return True
+
+
+def in_zone(listing: dict, text: str) -> bool:
+    """Every search is scoped to the area's communes, but some sites add their
+    neighbours (Century 21's Puteaux, PAP's Levallois): a postcode outside the
+    area leaves the flat out, and so does Nanterre outside Petit-Nanterre. A
+    card that gives no place at all is kept, unless it names another town."""
+    postal_code = listing.get("postal_code")
+    if postal_code is None:
+        return not ELSEWHERE_RE.search(text)
+    if postal_code not in zone.POSTAL_CODES:
+        return False
+    return postal_code != zone.NANTERRE or zone.in_petit_nanterre(listing)
 
 
 def collect_all(

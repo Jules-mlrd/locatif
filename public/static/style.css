@@ -187,7 +187,7 @@ h1 {
   color: var(--muted);
 }
 
-.arr-bubble {
+.commune-bubble {
   display: grid;
   place-items: center;
   border-radius: 50%;
@@ -198,15 +198,15 @@ h1 {
   cursor: pointer;
 }
 
-.arr-bubble.is-active {
+.commune-bubble.is-active {
   background: var(--accent);
   color: #fff;
 }
 
 /* A hovered card: its arrondissement and point stay, the rest steps back. */
-#map .arr-bubble,
+#map .commune-bubble,
 #map .leaflet-overlay-pane path { transition: opacity 0.15s ease-out; }
-#map.is-hovering .arr-bubble { opacity: 0.2; }
+#map.is-hovering .commune-bubble { opacity: 0.2; }
 #map.is-hovering .leaflet-overlay-pane path:not(.is-hot) { opacity: 0.3; }
 
 .leaflet-popup-content {
