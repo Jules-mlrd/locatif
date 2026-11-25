@@ -3,7 +3,8 @@
 Zimo shows ads from sites the watch cannot read itself: Leboncoin (far more of
 them than its alert mails bring), Gens de confiance, Figaro Immobilier,
 Vivastreet, Ouest-France, ERA, Nestenn... Ads it relays from a site the watch
-already reads are left to that site.
+already reads are left to that site, unless that site has not answered for an
+hour: SeLoger, behind a bot check since 2026-11-13, then comes through Zimo.
 
 Its result cards only say "Paris (75)", so each arrondissement is searched on
 its own. The searches of central arrondissements reach into their neighbours:
@@ -16,11 +17,13 @@ ads an hour or two after they appear.
 from __future__ import annotations
 
 import re
+import time
 import unicodedata
 
 from bs4 import BeautifulSoup
 
 from criteria import Criteria
+from sources import pacing
 from sources.common import (
     fetch_html,
     find_postal,
@@ -41,19 +44,33 @@ ID_RE = re.compile(r"^/annonce/[^/]+/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 # "il y a 2 h", "il y a 4 j", "il y a 1 sem", "il y a 3 mois"
 AGE_RE = re.compile(r"il y a (\d+)\s*(min|h|j|sem|mois|an)", re.I)
 UNIT_HOURS = {"min": 1 / 60, "h": 1, "j": 24, "sem": 7 * 24, "mois": 30 * 24, "an": 365 * 24}
-# Sites relayed by Zimo that the watch reads directly, and SpareRoom (rooms in
-# shared flats), as Zimo names them once lowercased and stripped of accents,
-# spaces and punctuation.
-SKIPPED_SITES = {
-    "seloger", "logicimmo", "pap", "bienici", "lesiteimmo", "locservice", "paruvendu",
-    "entreparticuliers", "acheterlouer", "foncia", "orpi", "century21", "laforet",
-    "citya", "iadfrance", "safti", "inli", "sergic", "cdchabitat", "spareroom",
+# Sites relayed by Zimo that the watch reads directly, as Zimo names them once
+# lowercased and stripped of accents, spaces and punctuation -> source name.
+READ_DIRECTLY = {
+    "seloger": "seloger", "logicimmo": "logic-immo", "pap": "pap", "bienici": "bienici",
+    "lesiteimmo": "lesiteimmo", "locservice": "locservice", "paruvendu": "paruvendu",
+    "entreparticuliers": "entreparticuliers", "acheterlouer": "acheter-louer",
+    "foncia": "foncia", "orpi": "orpi", "century21": "century21", "laforet": "laforet",
+    "citya": "citya", "iadfrance": "iad", "safti": "safti", "inli": "inli",
+    "sergic": "sergic", "cdchabitat": "cdc-habitat",
 }
+# Rooms in shared flats.
+NEVER_KEPT = {"spareroom"}
+# A site read directly that has not answered for this long has its Zimo relays kept.
+DIRECT_LAPSE = 3600
 
 
 def site_key(name: str) -> str:
     ascii_name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
     return re.sub(r"[^a-z0-9]", "", ascii_name.lower())
+
+
+def skipped_sites() -> set[str]:
+    """Relayed sites to leave out: those the watch reads itself and that answered lately."""
+    now = time.time()
+    return NEVER_KEPT | {
+        key for key, source in READ_DIRECTLY.items() if now - pacing.last_read(source) < DIRECT_LAPSE
+    }
 
 
 def search_url(arrondissement: int, criteria: Criteria) -> str:
@@ -131,6 +148,7 @@ def to_listing(card: dict, postal_codes: list[str]) -> dict:
         title=card["title"],
         description=f"Annonce {card['site'] or 'sans source'}{owner}, relayée par Zimo.",
         image=card["image"],
+        published=time.time() - card["age"] * 3600 if card["age"] is not None else None,
     )
     if postal_code is None:
         # "Paris 4e, 5e ou 6e"
@@ -149,10 +167,11 @@ def collect(criteria: Criteria) -> list[dict]:
         for card in parse_page(fetch_html(search_url(arrondissement, criteria), fresh=True)):
             cards[card["id"]] = card
             places.setdefault(card["id"], []).append(f"750{arrondissement:02d}")
+    skipped = skipped_sites()
     found = [
         to_listing(card, places[ext_id])
         for ext_id, card in cards.items()
-        if site_key(card["site"]) not in SKIPPED_SITES
+        if site_key(card["site"]) not in skipped
         and card["age"] is not None
         and card["age"] < MAX_AGE_HOURS
     ]

@@ -13,6 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from urllib.parse import urljoin
 
+import requests
 from bs4 import BeautifulSoup, Tag
 
 from criteria import Criteria
@@ -149,9 +150,16 @@ def collector(site: HtmlSite):
         found = []
         seen: set[str] = set()
         for pages in site.searches(criteria):
-            for url in pages:
+            for index, url in enumerate(pages):
                 pager.wait()
-                page_listings = parse_page(site, fetch_html(url, fresh=True))
+                try:
+                    html = fetch_html(url, fresh=True)
+                except requests.HTTPError as exc:
+                    # Past its last page ParuVendu answers 410 Gone: the search ends there.
+                    if index and exc.response is not None and exc.response.status_code in (404, 410):
+                        break
+                    raise
+                page_listings = parse_page(site, html)
                 new_listings = [item for item in page_listings if item["id"] not in seen]
                 pager.more(new_listings)  # remembers the ids; every page is read anyway
                 if not new_listings:

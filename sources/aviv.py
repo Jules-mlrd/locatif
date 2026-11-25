@@ -6,7 +6,7 @@ import json
 import re
 
 from criteria import Criteria
-from sources.common import fetch_html, find_furnished, find_postal, make_listing, parse_rooms
+from sources.common import fetch_html, find_furnished, find_postal, iso_time, make_listing, parse_rooms
 from sources.pacing import Pager
 
 FETCHER_RE = re.compile(
@@ -63,6 +63,9 @@ def parse_page(site: str, html: str) -> list[dict]:
                     " ".join(facts.get("keyfacts") or []),
                     text.get("description"),
                 ),
+                # An agency's old ad it pushes again comes back on top of the
+                # newest-first sort: creationDate tells it apart.
+                published=iso_time((item.get("metadata") or {}).get("creationDate")),
             )
         )
     return found

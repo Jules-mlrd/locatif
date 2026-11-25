@@ -16,16 +16,23 @@ from __future__ import annotations
 import json
 import threading
 import time
+from collections.abc import Iterable
 from pathlib import Path
 
 import requests
 
+from sources.common import BotWall
+
 STATE_FILE = Path(__file__).resolve().parent.parent / "data" / "pacing.json"
-TICK = 5 * 60  # the scheduled task starts a run this often
+TICK = 3 * 60  # the scheduled task starts a run this often (5 min until 2026-11-18)
 FULL_EVERY = 3 * 3600  # full pass on each site
 SEEN_FOR = 14 * 86400  # how long a listing id is remembered
 PAGE_PAUSE = 1.5  # seconds between two result pages of the same site
 COOLDOWNS = (30 * 60, 60 * 60, 2 * 3600, 4 * 3600)  # after 1st, 2nd, 3rd, later refusals
+# A site failing on every try for this long is reported on the phone, once,
+# and again when it answers. Counted from its first failure while the PC is
+# awake, so a night asleep followed by one timeout is not an outage.
+DOWN_AFTER = 6 * 3600
 
 _lock = threading.Lock()
 _state: dict | None = None
@@ -72,6 +79,16 @@ def paused_until(name: str) -> float | None:
     return until if until > time.time() else None
 
 
+def paused(name: str) -> Paused | None:
+    """The site's pause, saying why ("mur anti-robot DataDome, en pause"), or None."""
+    until = paused_until(name)
+    if not until:
+        return None
+    with _lock:
+        why = _site(name).get("refusal") or "refus"
+    return Paused(until, f"{why}, en pause")
+
+
 def rested_until(name: str, every: float) -> float | None:
     """For a site read at most every `every` seconds: when it may be read again, None if now.
 
@@ -83,28 +100,75 @@ def rested_until(name: str, every: float) -> float | None:
     return until if until > time.time() else None
 
 
-def is_refusal(exc: Exception) -> bool:
+def refusal(exc: Exception) -> str | None:
+    """Why the site turned us away ("mur anti-robot DataDome", "refus 403"), None for other errors."""
+    if isinstance(exc, BotWall):
+        return str(exc)
     response = getattr(exc, "response", None)
-    return isinstance(exc, requests.HTTPError) and response is not None and response.status_code in (403, 429)
+    if isinstance(exc, requests.HTTPError) and response is not None and response.status_code in (403, 429):
+        return f"refus {response.status_code}"
+    return None
 
 
-def refused(name: str) -> float:
-    """Record a 403/429 and pause the site; returns when it resumes."""
+def refused(name: str, why: str) -> Paused:
+    """Record a refusal and pause the site, longer each time it happens again."""
     with _lock:
         site = _site(name)
         strikes = site.get("strikes", 0)
         until = time.time() + COOLDOWNS[min(strikes, len(COOLDOWNS) - 1)]
-        site.update(strikes=strikes + 1, paused_until=until)
+        site.update(strikes=strikes + 1, paused_until=until, refusal=why)
         _save()
-    return until
+    return Paused(until, f"{why}, en pause")
 
 
 def answered(name: str) -> None:
     with _lock:
         site = _site(name)
+        site["ok"] = time.time()  # saved by commit()
+        site.pop("failing", None)
         if site.get("strikes"):
             site.update(strikes=0, paused_until=0)
+            site.pop("refusal", None)
             _save()
+
+
+def failed(name: str) -> None:
+    """The site was not read this run (error or pause): its outage starts now if not already."""
+    with _lock:
+        _site(name).setdefault("failing", time.time())
+
+
+def last_read(name: str) -> float:
+    """When the site last answered (0 if never)."""
+    with _lock:
+        site = _site(name)
+        return site.get("ok") or site.get("walked") or 0
+
+
+def outages(
+    failing: dict[str, str], answering: Iterable[str]
+) -> tuple[list[tuple[str, float, str]], list[str]]:
+    """Sites to report: (name, last answer, why) of those failing for DOWN_AFTER
+    and not reported yet; and reported ones that answer again. Mark them with
+    reported() once the phone was told."""
+    now = time.time()
+    down = []
+    with _lock:
+        for name, why in failing.items():
+            site = _site(name)
+            if not site.get("down") and now - site.get("failing", now) >= DOWN_AFTER:
+                down.append((name, site.get("ok") or site.get("walked") or site["failing"], why))
+        back = [name for name in answering if _site(name).get("down")]
+    return down, back
+
+
+def reported(down: Iterable[str], back: Iterable[str]) -> None:
+    """Saved by commit()."""
+    with _lock:
+        for name in down:
+            _site(name)["down"] = True
+        for name in back:
+            _site(name).pop("down", None)
 
 
 class Pager:

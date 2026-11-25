@@ -9,6 +9,7 @@ from __future__ import annotations
 import html as html_lib
 import re
 import time
+from datetime import datetime
 from typing import Any
 
 import requests
@@ -66,6 +67,28 @@ NO_PHOTO_RE = re.compile(
     re.I,
 )
 MAX_PHOTOS = 20
+# Parking spaces and cellars some agencies list among their flats: CDC
+# Habitat's "Sous-sol - 207,48 €".
+NOT_A_HOME_RE = re.compile(
+    r"^\s*(?:parking|box|garage|cave|sous-sol|place de (?:parking|stationnement))\b", re.I
+)
+
+
+class BotWall(requests.HTTPError):
+    """The site answered with a bot check instead of its page (SeLoger's
+    DataDome since 2026-11-13). Not worked around: the site is paused and
+    tried again later, in case the check goes away as it did before."""
+
+
+def bot_wall(response: requests.Response) -> str | None:
+    """Name of the bot check that answered instead of the site, None for the site itself."""
+    if response.status_code not in (403, 429, 503):
+        return None
+    if response.headers.get("x-datadome") or "captcha-delivery.com" in response.text:
+        return "DataDome"
+    if response.headers.get("cf-mitigated") == "challenge" or "challenges.cloudflare.com" in response.text:
+        return "Cloudflare"
+    return None
 
 
 def fetch(url: str, *, timeout: int = 30, fresh: bool = False) -> requests.Response:
@@ -77,6 +100,9 @@ def fetch(url: str, *, timeout: int = 30, fresh: bool = False) -> requests.Respo
     if fresh:
         url += f"{'&' if '?' in url else '?'}_={time.time_ns()}"
     response = requests.get(url, headers=HEADERS, timeout=timeout)
+    wall = bot_wall(response)
+    if wall:
+        raise BotWall(f"mur anti-robot {wall}", response=response)
     response.raise_for_status()
     return response
 
@@ -142,6 +168,16 @@ def area_label(area: float | None) -> str | None:
     return f"{area:g} m²".replace(".", ",")
 
 
+def iso_time(text: str | None) -> float | None:
+    """'2026-11-18T13:25:00Z' -> timestamp, None if absent or unreadable."""
+    if not text:
+        return None
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
 def paris_label(postal_code: str | None) -> str | None:
     if not postal_code:
         return None
@@ -197,9 +233,12 @@ def make_listing(
     lat: float | None = None,
     lng: float | None = None,
     furnished: bool | None = None,
+    published: float | None = None,
 ) -> dict[str, Any]:
     """`image` is the card's photo; `photos` every photo the search shows, kept
-    so a favourite's copy can be saved even once the ad is gone."""
+    so a favourite's copy can be saved even once the ad is gone. `published`:
+    when the site says the ad went online (a timestamp), told in the alert when
+    it is not fresh; not stored."""
     location = paris_label(postal_code)
     if furnished is None:
         furnished = find_furnished(title, description)
@@ -221,4 +260,5 @@ def make_listing(
         "lat": lat,
         "lng": lng,
         "furnished": furnished,
+        "published": published,
     }
