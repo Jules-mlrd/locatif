@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from criteria import Criteria, rent_in_budget
 from sources import acheter_louer, aviv, bienici, html_sites, leboncoin_mail, leboncoin_pages, pacing, pap, zimo
-from sources.common import COLOC_RE, OUTSIDE_PARIS_RE, WANTED_RE
+from sources.common import COLOC_RE, NOT_A_HOME_RE, OUTSIDE_PARIS_RE, WANTED_RE
 
 Collector = Callable[[Criteria], list[dict]]
 
@@ -22,7 +22,7 @@ SOURCES: dict[str, Collector] = {
     "leboncoin-pages": leboncoin_pages.collect,
     "zimo": zimo.collect,
 }
-# A run starts every 5 minutes (pacing.TICK): a new listing must reach the
+# A run starts every 3 minutes (pacing.TICK): a new listing must reach the
 # phone within 20. The portals sorted newest first cost one page per run while
 # nothing is new, and the Leboncoin mails nothing: they are read every run.
 EVERY_RUN = {"pap", "bienici", "seloger", "logic-immo", "leboncoin", "leboncoin-pages"}
@@ -50,6 +50,8 @@ def matches(listing: dict, criteria: Criteria) -> bool:
     # Someone looking for a flat, not offering one.
     if WANTED_RE.search(listing.get("title") or ""):
         return False
+    if not listing.get("rooms") and NOT_A_HOME_RE.search(listing.get("title") or ""):
+        return False
     return True
 
 
@@ -63,30 +65,44 @@ def collect_all(
     read at most every INTERVALS[name] seconds, until its time comes
     (pacing.Resting).
     """
-    selected = {name: SOURCES[name] for name in (names or SOURCES)}
     results: dict[str, list[dict]] = {}
     errors: dict[str, Exception] = {}
+    for name, listings, error in each_site(criteria, names):
+        if error is None:
+            results[name] = listings
+        else:
+            errors[name] = error
+    return results, errors
+
+
+def each_site(
+    criteria: Criteria, names: list[str] | None = None
+) -> Iterator[tuple[str, list[dict], Exception | None]]:
+    """collect_all, one site at a time as each finishes: (site, listings, error)."""
+    selected = {name: SOURCES[name] for name in (names or SOURCES)}
     for name in list(selected):
-        until = pacing.paused_until(name)
-        if until:
-            errors[name] = pacing.Paused(until)
+        if pause := pacing.paused(name):
+            pacing.failed(name)
             del selected[name]
+            yield name, [], pause
         elif name in INTERVALS and (until := pacing.rested_until(name, INTERVALS[name])):
-            errors[name] = pacing.Resting(until)
             del selected[name]
+            yield name, [], pacing.Resting(until)
     with ThreadPoolExecutor(max_workers=8) as pool:
-        futures = {name: pool.submit(fn, criteria) for name, fn in selected.items()}
-        for name, future in futures.items():
+        futures = {pool.submit(fn, criteria): name for name, fn in selected.items()}
+        for future in as_completed(futures):
+            name = futures[future]
             try:
                 listings = future.result()
             except Exception as exc:  # network error, layout change, bot wall...
-                if pacing.is_refusal(exc):
-                    errors[name] = pacing.Paused(pacing.refused(name))
-                    errors[name].__cause__ = exc
+                pacing.failed(name)
+                if why := pacing.refusal(exc):
+                    error = pacing.refused(name, why)
+                    error.__cause__ = exc
                 else:
-                    errors[name] = exc
+                    error = exc
+                yield name, [], error
                 continue
             pacing.answered(name)
             unique = {item["id"]: item for item in listings if matches(item, criteria)}
-            results[name] = list(unique.values())
-    return results, errors
+            yield name, list(unique.values()), None

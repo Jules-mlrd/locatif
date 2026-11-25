@@ -7,7 +7,7 @@ import re
 from urllib.parse import quote
 
 from criteria import Criteria
-from sources.common import fetch, find_postal, make_listing
+from sources.common import fetch, find_postal, iso_time, make_listing
 from sources.pacing import Pager
 
 SEARCH_URL = "https://www.bienici.com/realEstateAds.json?filters="
@@ -76,6 +76,7 @@ def collect(criteria: Criteria) -> list[dict]:
                     description=ad.get("description"),
                     photos=[photo.get("url") for photo in ad.get("photos") or []],
                     furnished=ad.get("isFurnished"),
+                    published=iso_time(ad.get("publicationDate")),
                     **position(ad),
                 )
             )

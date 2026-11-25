@@ -26,7 +26,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from sources import bienici, pacing
-from sources.common import HEADERS, MAX_PHOTOS, clean_photos, fetch
+from sources.common import HEADERS, MAX_PHOTOS, BotWall, clean_photos, fetch
 from store import IMAGE_TYPES, drop_orphan_copies, favorites_to_save, save_copy
 
 PER_RUN = 3  # favourites saved per watch run, so a run stays short
@@ -136,7 +136,8 @@ def page_content(listing: dict[str, Any]) -> tuple[list[str], list[str], list[st
     except (requests.ConnectionError, requests.Timeout) as exc:
         raise Retry(exc) from exc
     except requests.HTTPError as exc:
-        if exc.response is not None and exc.response.status_code >= 500:
+        # A Cloudflare check may answer 503 too: that one will not go away by retrying.
+        if exc.response is not None and exc.response.status_code >= 500 and not isinstance(exc, BotWall):
             raise Retry(exc) from exc
         return [], [], []  # removed (404/410) or refused: keep what the searches gave
     except ValueError:
