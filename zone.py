@@ -1,6 +1,6 @@
 """The search area: the Seine loop east of Nanterre, and Petit-Nanterre.
 
-Seven whole communes, from Courbevoie up to Villeneuve-la-Garenne. Nanterre
+Five whole communes, from Courbevoie up to Asnières-sur-Seine. Nanterre
 only counts in its Petit-Nanterre quarter (Les Canibouts), on the Colombes
 side: its postcode, 92000, covers the whole town, so a Nanterre ad is kept only
 when its text names that quarter or its map point falls inside it.
@@ -38,8 +38,6 @@ COMMUNES = (
     Commune("Colombes", "92700", "colombes", "g43300", 91738, (48.9218, 2.2469)),
     Commune("La Garenne-Colombes", "92250", "la-garenne-colombes", "g43280", 91775, (48.9071, 2.2437)),
     Commune("Asnières-sur-Seine", "92600", "asnieres-sur-seine", "g43299", 91641, (48.9181, 2.2935)),
-    Commune("Gennevilliers", "92230", "gennevilliers", "g43279", 90082, (48.9319, 2.288)),
-    Commune("Villeneuve-la-Garenne", "92390", "villeneuve-la-garenne", "g43293", 90080, (48.9354, 2.3231)),
     # The centre of Petit-Nanterre, not of the town.
     Commune("Nanterre", "92000", "nanterre", "g43265", 85799, (48.9118, 2.2184), whole=False),
 )

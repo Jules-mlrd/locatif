@@ -9,7 +9,7 @@
 </head>
 <body>
   <header class="mast">
-    <p class="kicker">Courbevoie → Villeneuve-la-Garenne · location · non meublé</p>
+    <p class="kicker">Courbevoie → Asnières · location · non meublé</p>
     <h1>Jusqu’à {{ criteria.max_rent }}&nbsp;€, {{ criteria.min_area | int }}&nbsp;m² et plus</h1>
     <p class="lede">{{ total }} annonce{% if total != 1 %}s{% endif %} qui matchent tes critères, sur {{ sites }} sites : {% for commune in communes %}{{ commune.area_name }}{{ ", " if not loop.last }}{% endfor %}. Une alerte ntfy part à chaque nouvelle offre.</p>
   </header>

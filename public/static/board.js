@@ -114,7 +114,7 @@
   try {
     COMMUNES = JSON.parse(mapEl?.dataset.communes || "{}");
   } catch {}
-  // The Seine loop, from Courbevoie up to Villeneuve-la-Garenne.
+  // The Seine loop, from Courbevoie up to Asnières-sur-Seine.
   const AREA = [48.915, 2.262];
   const AREA_ZOOM = 13;
   const DOT = { radius: 6, weight: 1.5, color: "#fffaf3", fillColor: "#b5441b", fillOpacity: 0.95 };

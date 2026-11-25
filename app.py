@@ -84,6 +84,9 @@ def saved_photo_url(item: dict, position: int) -> str:
 def index():
     with connect() as conn:
         rows = list_listings(conn)
+    # A flat from a commune since dropped from the area leaves the board at
+    # once, unless it is starred or has a note.
+    rows = [row for row in rows if row.get("kept") or row.get("postal_code") in zone.POSTAL_CODES]
     sites = set()
     for row in rows:
         row["seen"] = format_seen(row.get("first_seen"))
