@@ -3,20 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Locatif — Paris intramuros</title>
+  <title>Locatif — Boucle nord</title>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
   <header class="mast">
-    <p class="kicker">Paris intramuros · location · appartement</p>
-    <h1>Jusqu’à {{ max_rent }}&nbsp;€</h1>
-    <p class="lede">{{ total }} annonce{% if total != 1 %}s{% endif %} qui matchent tes critères, sur {{ sites }} sites. Une alerte ntfy part à chaque nouvelle offre.</p>
+    <p class="kicker">Courbevoie → Villeneuve-la-Garenne · location · non meublé</p>
+    <h1>Jusqu’à {{ criteria.max_rent }}&nbsp;€, {{ criteria.min_area | int }}&nbsp;m² et plus</h1>
+    <p class="lede">{{ total }} annonce{% if total != 1 %}s{% endif %} qui matchent tes critères, sur {{ sites }} sites : {% for commune in communes %}{{ commune.area_name }}{{ ", " if not loop.last }}{% endfor %}. Une alerte ntfy part à chaque nouvelle offre.</p>
   </header>
 
   <main class="board">
     {% if not listings %}
-    <p class="empty">Aucune annonce en base pour l’instant. La veille passe toutes les 5 minutes quand le PC est allumé.</p>
+    <p class="empty">Aucune annonce en base pour l’instant. La veille passe toutes les 3 minutes quand le PC est allumé.</p>
     {% else %}
     <form class="tools" data-total="{{ total }}">
       <label>Trier
@@ -29,16 +29,15 @@
           <option value="pieces">Plus de pièces</option>
         </select>
       </label>
-      <label>Arrondissement
-        <select name="arr">
-          <option value="">Tous</option>
-          {% for n in range(1, 21) %}<option value="{{ n }}">{{ n }}{{ "er" if n == 1 else "e" }}</option>{% endfor %}
+      <label>Commune
+        <select name="commune">
+          <option value="">Toutes</option>
+          {% for commune in communes %}<option value="{{ commune.postal_code }}">{{ commune.area_name }}</option>{% endfor %}
         </select>
       </label>
       <label>Meublé
         <select name="meuble">
           <option value="">Tous</option>
-          <option value="oui">Meublé</option>
           <option value="non">Non meublé</option>
           <option value="nc">Non précisé</option>
         </select>
@@ -47,7 +46,7 @@
         <input name="surface" type="number" inputmode="numeric" min="0" step="1" placeholder="m²">
       </label>
       <label>Loyer max
-        <input name="prix" type="number" inputmode="numeric" min="0" step="10" placeholder="{{ max_rent }} €">
+        <input name="prix" type="number" inputmode="numeric" min="0" step="10" placeholder="{{ criteria.max_rent }} €">
       </label>
       <label class="toggle-filter">
         <input name="favoris" type="checkbox" value="1">
@@ -65,8 +64,9 @@
     </form>
 
     <section class="map-pane" aria-label="Carte des annonces">
-      <div id="map" data-zones="{{ url_for('static', filename='arrondissements.json') }}"></div>
-      <p class="map-note">Points : position donnée par le site (Bien’ici, Orpi), à ~50 m près. Pastilles : nombre d’annonces par arrondissement, clique pour filtrer. Au survol d’une annonce, son arrondissement s’éclaire.</p>
+      <div id="map" data-zones="{{ url_for('static', filename='communes.json') }}"
+           data-communes='{{ communes_map | tojson }}'></div>
+      <p class="map-note">Points : position donnée par le site (Bien’ici, Orpi), à ~50 m près. Pastilles : nombre d’annonces par commune, clique pour filtrer. Au survol d’une annonce, sa commune s’éclaire (pour Nanterre, le seul Petit-Nanterre).</p>
     </section>
 
     <ol class="feed" data-note-max="{{ note_max }}">
@@ -75,7 +75,7 @@
           {%- if item.price %} data-price="{{ item.price }}"{% endif %}
           {%- if item.area %} data-area="{{ item.area }}"{% endif %}
           {%- if item.rooms_n %} data-rooms="{{ item.rooms_n }}"{% endif %}
-          {%- if item.arr %} data-arr="{{ item.arr }}"{% endif %}
+          {%- if item.commune %} data-commune="{{ item.commune }}"{% endif %}
           {%- if item.furnished is not none %} data-furnished="{{ 'oui' if item.furnished else 'non' }}"{% endif %}
           {%- if item.favorite_at %} data-fav="1"{% endif %}
           {%- if item.saved_at %} data-saved="1"{% endif %}
@@ -94,7 +94,7 @@
           {% endif %}
           <div class="body">
             <p class="meta">
-              <span>{{ item.location or "Paris" }}</span>
+              <span>{{ item.location or "Lieu non précisé" }}</span>
               {% if item.seen %}<time>{{ item.seen }}</time>{% endif %}
             </p>
             <div class="headline">

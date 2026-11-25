@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <title>{{ item.location or "Paris" }}{% if item.price %} · {{ item.price }} €{% endif %} — annonce sauvegardée</title>
+  <title>{{ item.location or "Lieu non précisé" }}{% if item.price %} · {{ item.price }} €{% endif %} — annonce sauvegardée</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
   <header class="mast">
     <p class="kicker"><a href="{{ url_for('index') }}?favoris=1">← Favoris</a> · annonce sauvegardée le {{ item.saved }}</p>
-    <h1>{% if item.price %}{{ item.price }}&nbsp;€{% else %}Prix n.c.{% endif %} · {{ item.location or "Paris" }}</h1>
+    <h1>{% if item.price %}{{ item.price }}&nbsp;€{% else %}Prix n.c.{% endif %} · {{ item.location or "Lieu non précisé" }}</h1>
     <p class="lede">{{ item.title }}</p>
   </header>
 

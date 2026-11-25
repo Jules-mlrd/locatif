@@ -24,18 +24,27 @@ from sources.details import fill_furnished
 from store import connect, list_unnotified, mark_notified, needs_details, upsert_listing
 
 
-def store_batch(conn, results: dict[str, list[dict]]) -> tuple[int, int]:
+def store_batch(conn, results: dict[str, list[dict]], criteria: Criteria) -> tuple[int, int]:
     """Store the listings of these sites; (new listings, ad pages read for furnished or not)."""
     # Furnished or not: read the listing's page when its card did not say.
     everything = [item for items in results.values() for item in items]
     read = fill_furnished(needs_details(conn, everything))
     new_total = 0
     for name, listings in results.items():
-        counts = Counter(upsert_listing(conn, listing) for listing in listings)
+        counts: Counter = Counter()
+        for listing in listings:
+            if criteria.unfurnished_only and listing.get("furnished") is True:
+                # Its page says furnished: stored without an alert and kept off
+                # the board, so the page is not read again on every run.
+                upsert_listing(conn, {**listing, "quiet": True})
+                counts["furnished"] += 1
+            else:
+                counts[upsert_listing(conn, listing)] += 1
         new_total += counts["new"]
+        furnished = f", {counts['furnished']} meublée(s) d'après leur page" if counts["furnished"] else ""
         print(
             f"  {name:<18} {len(listings):>3} annonces, "
-            f"{counts['new']} nouvelle(s), {counts['duplicate']} doublon(s)"
+            f"{counts['new']} nouvelle(s), {counts['duplicate']} doublon(s){furnished}"
             f"{pacing.walked(name)}"
         )
     return new_total, read
@@ -108,7 +117,7 @@ def run_once(
         errors.update(batch_errors)
         if not batch_results:
             return
-        found, pages = store_batch(conn, batch_results)
+        found, pages = store_batch(conn, batch_results, criteria)
         new_total += found
         read += pages
         alert_pending(conn, batch_results, send_alerts=send_alerts, site_url=site_url)

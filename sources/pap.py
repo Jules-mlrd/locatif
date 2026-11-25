@@ -7,8 +7,8 @@ from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
+import zone
 from criteria import Criteria
-from search import RentSearch
 from sources.pacing import Pager
 from sources.common import (
     clean,
@@ -72,8 +72,16 @@ def parse_listings(html: str, criteria: Criteria) -> list[dict]:
     return found
 
 
+def search_url(criteria: Criteria) -> str:
+    """One search over every commune of the area: their place ids one after
+    the other. PAP adds a few ads from neighbouring towns, left out later."""
+    places = "".join(commune.pap for commune in zone.COMMUNES)
+    url = f"https://www.pap.fr/annonce/locations-appartement-{places}-jusqu-a-{criteria.max_rent}-euros"
+    return url + (f"-a-partir-de-{criteria.min_area:g}-m2" if criteria.min_area else "")
+
+
 def collect(criteria: Criteria, pages: int = 10) -> list[dict]:
-    base = RentSearch(min_rent=criteria.min_rent, max_rent=criteria.max_rent).pap_url()
+    base = search_url(criteria)
     pager = Pager("pap")
     found: list[dict] = []
     for page in range(1, pages + 1):

@@ -53,27 +53,22 @@ def connect() -> psycopg.Connection:
 
 
 def find_duplicate(conn: psycopg.Connection, listing: dict[str, Any]) -> str | None:
-    """Same flat already listed on another site: same postal code, ~same area and rent.
-
-    A site that only narrows the place down to a few arrondissements (Zimo)
-    gives them all in `postal_codes`.
-    """
-    postal_codes = listing.get("postal_codes") or [listing.get("postal_code")]
-    if not (all(postal_codes) and listing.get("area") and listing.get("price")):
+    """Same flat already listed on another site: same postal code, ~same area and rent."""
+    if not (listing.get("postal_code") and listing.get("area") and listing.get("price")):
         return None
     row = conn.execute(
         """
         SELECT id FROM listings
         WHERE dup_of IS NULL
           AND source <> %(source)s
-          AND postal_code = ANY(%(postal_codes)s)
+          AND postal_code = %(postal_code)s
           AND abs(area - %(area)s) <= 0.6
           AND abs(price - %(price)s) <= greatest(15, %(price)s * 0.03)
           AND last_seen > now() - interval '30 days'
         ORDER BY first_seen
         LIMIT 1
         """,
-        {**listing, "postal_codes": postal_codes},
+        listing,
     ).fetchone()
     return row["id"] if row else None
 
@@ -101,9 +96,10 @@ def upsert_listing(conn: psycopg.Connection, listing: dict[str, Any]) -> Upsert:
     if known:
         return "known"
 
-    params["dup_of"] = find_duplicate(conn, {**params, "postal_codes": listing.get("postal_codes")})
+    params["dup_of"] = find_duplicate(conn, params)
     # A duplicate never triggers its own alert: the first copy already did.
-    # Neither does a quiet listing (a Leboncoin page the user saved by hand).
+    # Neither does a quiet listing (a Leboncoin page the user saved by hand, a
+    # flat its page says is furnished).
     params["notified"] = params["dup_of"] is not None or bool(listing.get("quiet"))
     columns = ("id", *FIELDS, "dup_of", "notified", "details_checked")
     conn.execute(
@@ -329,8 +325,11 @@ def list_listings(conn: psycopg.Connection) -> list[dict[str, Any]]:
         WHERE l.dup_of IS NULL
         GROUP BY l.id
         -- Keep the flat while any site still shows it, and a favourite or a
-        -- flat with a note until the user lets it go.
-        HAVING greatest(l.last_seen, max(d.last_seen)) > now() - interval '{BOARD_WINDOW}'
+        -- flat with a note until the user lets it go. A flat found furnished
+        -- on its own page is stored only so the watch does not read that page
+        -- again.
+        HAVING (greatest(l.last_seen, max(d.last_seen)) > now() - interval '{BOARD_WINDOW}'
+                AND coalesce(l.furnished, bool_or(d.furnished)) IS NOT TRUE)
             OR l.favorite_at IS NOT NULL OR l.note IS NOT NULL
         ) board
         WHERE kept OR rank <= {BOARD_SIZE}

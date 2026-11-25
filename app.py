@@ -10,6 +10,8 @@ from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 from flask import Flask, Response, abort, render_template, request, url_for
 
+import zone
+from criteria import Criteria
 from store import (
     IMAGE_TYPES,
     NOTE_MAX,
@@ -27,8 +29,6 @@ PARIS = ZoneInfo("Europe/Paris")
 SITE_NAMES = {
     "pap": "PAP",
     "bienici": "Bien’ici",
-    "seloger": "SeLoger",
-    "logic-immo": "Logic-Immo",
     "orpi": "Orpi",
     "century21": "Century 21",
     "locservice": "LocService",
@@ -45,7 +45,7 @@ SITE_NAMES = {
     "inli": "In’li",
     "sergic": "Sergic",
     "cdc-habitat": "CDC Habitat",
-    "acheter-louer": "Acheter-Louer",
+    "123loger": "123loger",
     "leboncoin": "Leboncoin",
     "zimo": "Zimo",
 }
@@ -58,12 +58,6 @@ app = Flask(__name__, static_folder="public/static", static_url_path="/static")
 @app.template_filter("site")
 def site_name(source: str | None) -> str:
     return SITE_NAMES.get(source or "", source or "")
-
-
-def arrondissement(postal_code: str | None) -> int | None:
-    if not postal_code:
-        return None
-    return 16 if postal_code == "75116" else int(postal_code[-2:])
 
 
 def rooms_count(label: str | None) -> int | None:
@@ -95,7 +89,7 @@ def index():
         row["seen"] = format_seen(row.get("first_seen"))
         # Raw values the board sorts, filters and maps on.
         row["seen_ts"] = int(row["first_seen"].timestamp()) if row.get("first_seen") else 0
-        row["arr"] = arrondissement(row.get("postal_code"))
+        row["commune"] = row["postal_code"] if row.get("postal_code") in zone.POSTAL_CODES else None
         row["rooms_n"] = rooms_count(row.get("rooms"))
         # Kept only because it is starred or has a note: no site has shown it for a week.
         row["gone_since"] = format_seen(row["seen_until"]) if row.get("gone") else ""
@@ -108,7 +102,9 @@ def index():
         listings=rows,
         total=len(rows),
         sites=len(sites),
-        max_rent=os.getenv("MAX_RENT", "1050"),
+        criteria=Criteria.from_env(),
+        communes=zone.COMMUNES,
+        communes_map={c.postal_code: {"name": c.area_name, "center": c.center} for c in zone.COMMUNES},
         note_max=NOTE_MAX,
     )
 

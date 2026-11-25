@@ -21,8 +21,6 @@ SKIP_SOURCES = {"bienici", "leboncoin", "zimo"}
 PAGES_PER_SITE = 8
 PAUSE = 1.0  # seconds between two pages of the same site
 
-# SeLoger / Logic-Immo: {"icon":"furnished","value":"Non meublé"} (JSON, maybe escaped).
-AVIV_RE = re.compile(r'\\?"icon\\?"\s*:\s*\\?"furnished\\?"\s*,\s*\\?"value\\?"\s*:\s*\\?"([^"\\]+)')
 # PAP: {"@type":"PropertyValue","name":"Meublé","value":"Non"}
 PROPERTY_RE = re.compile(r'"name"\s*:\s*"Meubl(?:é|\\u00e9)"\s*,\s*"value"\s*:\s*"(Oui|Non)"', re.I)
 # A badge whose whole text is the answer: <span>Meublé</span>, <span>Non meublé</span>.
@@ -34,9 +32,6 @@ META_RE = re.compile(
 
 
 def furnished_from_page(html: str) -> bool | None:
-    match = AVIV_RE.search(html)
-    if match:
-        return find_furnished(match.group(1))
     match = PROPERTY_RE.search(html)
     if match:
         return match.group(1).lower() == "oui"

@@ -1,4 +1,4 @@
-"""Shared helpers for listing sources: HTTP, text parsing, Paris filter.
+"""Shared helpers for listing sources: HTTP, text parsing, place.
 
 Sources only read public pages with a plain GET, like a browser would. Sites
 that answer with a bot wall are left out rather than worked around.
@@ -14,15 +14,17 @@ from typing import Any
 
 import requests
 
+import zone
+
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
 )
 HEADERS = {"User-Agent": USER_AGENT, "Accept-Language": "fr-FR,fr;q=0.9"}
 
-POSTAL_RE = re.compile(r"\b(750(?:0[1-9]|1[0-9]|20)|75116)\b")
-# "Paris 10E", "Paris 7ème", "Paris 13ᵉ", "PARIS 18", "paris-15e-arrondissement", not "Paris 1 pièce"
-ARRON_RE = re.compile(r"paris[\s-]+(\d{1,2})(?:\s*(?:er|ème|eme|e|ᵉ)\b|\b(?!\s*pi[eè]ce))", re.I)
+# A postcode of Paris and the Île-de-France departments: "92400", "COLOMBES (92700)".
+# Not a price ("92 400 €"), a size, or a piece of a longer number (ad ids).
+POSTAL_RE = re.compile(r"(?<![\d.,])((?:75|77|78|9[1-5])\d{3})(?![\d.,])")
 # Thousands may be grouped by spaces (incl. narrow/no-break) or dots: "1 049,99 €", "1.010 €".
 PRICE_RE = re.compile(r"(\d{1,3}(?:[\s  .]\d{3})+|\d+)(?:,\d{1,2})?\s*€")
 AREA_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*m(?:²|2)?(?:\s*\|\s*2)?(?![a-zé])", re.I)
@@ -51,9 +53,13 @@ EITHER_RE = re.compile(
     r"meubl[ée]e?\s+ou\s+(?:non[\s-]*meubl|vide|nu)|(?:vide|nue?|non[\s-]*meubl[ée]e?)\s+ou\s+meubl",
     re.I,
 )
-# Suburbs named on cards without a Paris postcode: "NEUILLY SUR SEINE 92", "93400".
-OUTSIDE_PARIS_RE = re.compile(
-    r"\b(?:7[78]|9[1-5])\d{3}\b|\b[A-Z][A-Z' -]{2,} (?:7[78]|9[1-5])\b(?!\s*(?:m\b|m²|m2|€|,\d))"
+# A place outside the area, on a card with neither a postcode nor the name of a
+# commune of the area: "PUTEAUX 92" (Century 21), "Levallois-Perret (92)",
+# "Paris 17e". Not "92 m²" or "92 €".
+ELSEWHERE_RE = re.compile(
+    r"\b[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'’-]{2,}\s*\(?(?:7[5-8]|9[1-5])(?!\d)\)?(?!\s*(?:m\b|m²|m2|€|[.,]\d))"
+    r"|\bparis\W*\d{1,2}\s*(?:er|e|ème|eme)\b",
+    re.I,
 )
 # Pictures that are not the flat: PAP's "visuel-nophoto.png", Laforêt's
 # "logo-laforet-favoriz-location.jpg" badge, ParuVendu's lazy-load
@@ -145,14 +151,17 @@ def parse_rooms(text: str | None) -> int | None:
 
 
 def find_postal(*texts: str | None) -> str | None:
-    blob = " ".join(t for t in texts if t)
-    match = POSTAL_RE.search(blob)
-    if match:
-        return match.group(1)
-    for match in ARRON_RE.finditer(blob):
-        number = int(match.group(1))
-        if 1 <= number <= 20:
-            return f"750{number:02d}"
+    """The flat's postcode: the first one written, else the area's commune named.
+
+    Texts in order of trust: a site's own postcode field before the card text.
+    A postcode outside the area is returned too, so the flat is left out.
+    """
+    for text in texts:
+        if match := POSTAL_RE.search(text or ""):
+            return match.group(1)
+    for text in texts:
+        if postal_code := zone.commune_named(text):
+            return postal_code
     return None
 
 
@@ -176,13 +185,6 @@ def iso_time(text: str | None) -> float | None:
         return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
     except ValueError:
         return None
-
-
-def paris_label(postal_code: str | None) -> str | None:
-    if not postal_code:
-        return None
-    number = 16 if postal_code == "75116" else int(postal_code[-2:])
-    return f"Paris {number}{'er' if number == 1 else 'e'}"
 
 
 def find_furnished(*texts: str | None) -> bool | None:
@@ -239,14 +241,16 @@ def make_listing(
     so a favourite's copy can be saved even once the ad is gone. `published`:
     when the site says the ad went online (a timestamp), told in the alert when
     it is not fresh; not stored."""
-    location = paris_label(postal_code)
+    location = zone.label(postal_code)
     if furnished is None:
         furnished = find_furnished(title, description)
     gallery = clean_photos([image, *(photos or [])])
     return {
         "id": f"{source}-{ext_id}",
         "url": url,
-        "title": clean(title) or location or "Appartement Paris",
+        # Not the location label: "Nanterre (Petit-Nanterre)" would then
+        # vouch for itself when the quarter is checked (zone.in_petit_nanterre).
+        "title": clean(title) or f"Appartement {zone.city(postal_code)}".strip(),
         "description": clean(description)[:600],
         "price": price,
         "rooms": rooms_label(rooms),

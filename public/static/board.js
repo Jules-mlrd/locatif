@@ -1,5 +1,5 @@
 // Sort, filter and map the listings rendered by the server. The URL keeps the
-// current view (?tri=prix&arr=11...), so a reload or a shared link shows it again.
+// current view (?tri=prix&commune=92700...), so a reload or a shared link shows it again.
 (() => {
   const form = document.querySelector(".tools");
   const feed = document.querySelector(".feed");
@@ -18,7 +18,7 @@
       area,
       ppm: price && area ? price / area : null,
       rooms: num(d.rooms),
-      arr: num(d.arr),
+      commune: d.commune || null,
       furnished: d.furnished || "nc",
       lat: num(d.lat),
       lng: num(d.lng),
@@ -37,13 +37,13 @@
     m2: [(i) => i.ppm, 1],
     pieces: [(i) => i.rooms, -1],
   };
-  const FIELDS = ["tri", "arr", "meuble", "surface", "prix", "favoris", "commentaires"];
+  const FIELDS = ["tri", "commune", "meuble", "surface", "prix", "favoris", "commentaires"];
 
   function readForm() {
     const data = new FormData(form);
     return {
       tri: SORTS[data.get("tri")] ? data.get("tri") : "recent",
-      arr: num(data.get("arr")),
+      commune: data.get("commune") || null,
       meuble: data.get("meuble") || null,
       surface: num(data.get("surface")),
       prix: num(data.get("prix")),
@@ -55,7 +55,7 @@
   function keep(item, state) {
     if (state.favoris && !item.fav) return false;
     if (state.commentaires && !item.note) return false;
-    if (state.arr && item.arr !== state.arr) return false;
+    if (state.commune && item.commune !== state.commune) return false;
     if (state.meuble && item.furnished !== state.meuble) return false;
     // Unknown surface stays visible: better a false hit than a missed flat.
     if (state.surface && item.area !== null && item.area < state.surface) return false;
@@ -75,7 +75,7 @@
   const count = form.querySelector("[data-count]");
   const reset = form.querySelector("[data-reset]");
   const total = Number(form.dataset.total);
-  let shownArr = null;
+  let shownCommune = null;
 
   function apply() {
     const state = readForm();
@@ -92,7 +92,7 @@
     const n = visible.length;
     count.textContent = `${n} annonce${n > 1 ? "s" : ""}${n === total ? "" : ` sur ${total}`}`;
     const filtered =
-      state.arr || state.meuble || state.surface || state.prix || state.favoris || state.commentaires;
+      state.commune || state.meuble || state.surface || state.prix || state.favoris || state.commentaires;
     reset.hidden = !filtered && state.tri === "recent";
 
     const params = new URLSearchParams();
@@ -104,18 +104,19 @@
     const query = params.toString();
     history.replaceState(null, "", query ? `?${query}` : location.pathname);
 
-    drawMap(visible, state.arr);
+    drawMap(visible, state.commune);
   }
 
   // ---- Map --------------------------------------------------------------
-  const CENTROIDS = {
-    1: [48.8625, 2.3364], 2: [48.8683, 2.3428], 3: [48.863, 2.3601], 4: [48.8543, 2.3576],
-    5: [48.8445, 2.3497], 6: [48.8491, 2.3328], 7: [48.8562, 2.3122], 8: [48.8727, 2.3125],
-    9: [48.877, 2.3375], 10: [48.8761, 2.3607], 11: [48.8591, 2.38], 12: [48.8405, 2.388],
-    13: [48.8283, 2.3623], 14: [48.8292, 2.3266], 15: [48.8401, 2.2928], 16: [48.859, 2.276],
-    17: [48.8873, 2.3067], 18: [48.8925, 2.3484], 19: [48.8871, 2.3848], 20: [48.8634, 2.4012],
-  };
-  const PARIS = [48.858, 2.345];
+  const mapEl = document.getElementById("map");
+  // Postcode -> { name, center: [lat, lng] }, from zone.py through the page.
+  let COMMUNES = {};
+  try {
+    COMMUNES = JSON.parse(mapEl?.dataset.communes || "{}");
+  } catch {}
+  // The Seine loop, from Courbevoie up to Villeneuve-la-Garenne.
+  const AREA = [48.915, 2.262];
+  const AREA_ZOOM = 13;
   const DOT = { radius: 6, weight: 1.5, color: "#fffaf3", fillColor: "#b5441b", fillOpacity: 0.95 };
   const DOT_HOT = { radius: 10, fillColor: "#1b1611" };
   const ZONE = {
@@ -127,16 +128,16 @@
     fillOpacity: 0.22,
   };
 
-  const mapEl = document.getElementById("map");
   let map = null;
   let bubbles = null;
   let dots = null;
   let zone = null;
-  // Arrondissement number -> outline as [lat, lng] points (Paris open data,
-  // simplified to ~5 m). Until it loads, hovering only lights the point.
+  // Postcode -> outline as [lat, lng] points (IGN contours, simplified to
+  // ~5 m; Nanterre is Petit-Nanterre only). Until it loads, hovering only
+  // lights the point.
   let outlines = {};
   if (mapEl && window.L) {
-    map = L.map(mapEl, { zoomSnap: 0.5 }).setView(PARIS, 12);
+    map = L.map(mapEl, { zoomSnap: 0.5 }).setView(AREA, AREA_ZOOM);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
       maxZoom: 19,
@@ -161,7 +162,7 @@
 
   const escape = (text) =>
     String(text ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-  const arrLabel = (n) => `Paris ${n}${n === 1 ? "er" : "e"}`;
+  const communeLabel = (code) => COMMUNES[code]?.name ?? code;
 
   function popupHtml(item) {
     const link = item.li.querySelector("a.open");
@@ -175,30 +176,30 @@
       · <a href="#${escape(item.li.id)}" data-goto="${escape(item.li.id)}">Dans la liste</a></span>`;
   }
 
-  function drawMap(visible, arr) {
+  function drawMap(visible, selected) {
     if (!map) return;
     const wasHovered = hovered;
     highlight(null);
     bubbles.clearLayers();
     dots.clearLayers();
 
-    const perArr = new Map();
+    const perCommune = new Map();
     for (const item of visible) {
-      if (item.arr) perArr.set(item.arr, (perArr.get(item.arr) || 0) + 1);
+      if (COMMUNES[item.commune]) perCommune.set(item.commune, (perCommune.get(item.commune) || 0) + 1);
     }
-    for (const [n, total] of perArr) {
+    for (const [code, total] of perCommune) {
       const size = Math.round(26 + Math.min(28, Math.sqrt(total) * 4));
-      const marker = L.marker(CENTROIDS[n], {
+      const marker = L.marker(COMMUNES[code].center, {
         icon: L.divIcon({
-          className: `arr-bubble${n === arr ? " is-active" : ""}`,
+          className: `commune-bubble${code === selected ? " is-active" : ""}`,
           html: `<span>${total}</span>`,
           iconSize: [size, size],
         }),
         keyboard: true,
-        title: `${arrLabel(n)} · ${total} annonce${total > 1 ? "s" : ""}`,
+        title: `${communeLabel(code)} · ${total} annonce${total > 1 ? "s" : ""}`,
       });
       marker.on("click", () => {
-        form.elements.arr.value = n === arr ? "" : String(n);
+        form.elements.commune.value = code === selected ? "" : code;
         apply();
       });
       bubbles.addLayer(marker);
@@ -212,14 +213,14 @@
     }
     if (wasHovered && !wasHovered.li.hidden) highlight(wasHovered);
 
-    if (arr !== shownArr) {
-      shownArr = arr;
-      if (arr) map.flyTo(CENTROIDS[arr], 14, { duration: 0.6 });
-      else map.flyTo(PARIS, 12, { duration: 0.6 });
+    if (selected !== shownCommune) {
+      shownCommune = selected;
+      if (COMMUNES[selected]) map.flyTo(COMMUNES[selected].center, 14, { duration: 0.6 });
+      else map.flyTo(AREA, AREA_ZOOM, { duration: 0.6 });
     }
   }
 
-  // Hovering a card lights up its arrondissement and, when the site gave
+  // Hovering a card lights up its commune and, when the site gave
   // one, its point on the map; the bubbles and other points step back.
   let hovered = null;
   function highlight(item) {
@@ -230,7 +231,7 @@
     }
     zone.clearLayers();
     hovered = item;
-    const outline = item && outlines[item.arr];
+    const outline = item && outlines[item.commune];
     if (outline) zone.addLayer(L.polygon(outline, ZONE));
     if (item?.marker) {
       item.marker.setStyle(DOT_HOT).bringToFront();

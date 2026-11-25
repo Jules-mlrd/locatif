@@ -1,3 +1,0 @@
-# Do not send these search pages to collect.py (that would spend API credits).
-# Search: Paris intramuros, location, appartement, 0-1050 €
-# python search.py
