@@ -10,8 +10,6 @@ from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 from flask import Flask, Response, abort, render_template, request, url_for
 
-import zone
-from criteria import Criteria
 from store import (
     IMAGE_TYPES,
     NOTE_MAX,
@@ -29,6 +27,8 @@ PARIS = ZoneInfo("Europe/Paris")
 SITE_NAMES = {
     "pap": "PAP",
     "bienici": "Bien’ici",
+    "seloger": "SeLoger",
+    "logic-immo": "Logic-Immo",
     "orpi": "Orpi",
     "century21": "Century 21",
     "locservice": "LocService",
@@ -45,7 +45,7 @@ SITE_NAMES = {
     "inli": "In’li",
     "sergic": "Sergic",
     "cdc-habitat": "CDC Habitat",
-    "123loger": "123loger",
+    "acheter-louer": "Acheter-Louer",
     "leboncoin": "Leboncoin",
     "zimo": "Zimo",
 }
@@ -58,6 +58,12 @@ app = Flask(__name__, static_folder="public/static", static_url_path="/static")
 @app.template_filter("site")
 def site_name(source: str | None) -> str:
     return SITE_NAMES.get(source or "", source or "")
+
+
+def arrondissement(postal_code: str | None) -> int | None:
+    if not postal_code:
+        return None
+    return 16 if postal_code == "75116" else int(postal_code[-2:])
 
 
 def rooms_count(label: str | None) -> int | None:
@@ -84,15 +90,12 @@ def saved_photo_url(item: dict, position: int) -> str:
 def index():
     with connect() as conn:
         rows = list_listings(conn)
-    # A flat from a commune since dropped from the area leaves the board at
-    # once, unless it is starred or has a note.
-    rows = [row for row in rows if row.get("kept") or row.get("postal_code") in zone.POSTAL_CODES]
     sites = set()
     for row in rows:
         row["seen"] = format_seen(row.get("first_seen"))
         # Raw values the board sorts, filters and maps on.
         row["seen_ts"] = int(row["first_seen"].timestamp()) if row.get("first_seen") else 0
-        row["commune"] = row["postal_code"] if row.get("postal_code") in zone.POSTAL_CODES else None
+        row["arr"] = arrondissement(row.get("postal_code"))
         row["rooms_n"] = rooms_count(row.get("rooms"))
         # Kept only because it is starred or has a note: no site has shown it for a week.
         row["gone_since"] = format_seen(row["seen_until"]) if row.get("gone") else ""
@@ -105,9 +108,7 @@ def index():
         listings=rows,
         total=len(rows),
         sites=len(sites),
-        criteria=Criteria.from_env(),
-        communes=zone.COMMUNES,
-        communes_map={c.postal_code: {"name": c.area_name, "center": c.center} for c in zone.COMMUNES},
+        max_rent=os.getenv("MAX_RENT", "1050"),
         note_max=NOTE_MAX,
     )
 

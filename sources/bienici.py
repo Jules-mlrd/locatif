@@ -6,7 +6,6 @@ import json
 import re
 from urllib.parse import quote
 
-import zone
 from criteria import Criteria
 from sources.common import fetch, find_postal, iso_time, make_listing
 from sources.pacing import Pager
@@ -14,12 +13,11 @@ from sources.pacing import Pager
 SEARCH_URL = "https://www.bienici.com/realEstateAds.json?filters="
 # One ad, as its page loads it: every photo and the whole text.
 AD_URL = "https://www.bienici.com/realEstateAd.json?id="
-# Bien'ici's zones are OpenStreetMap relations, negated.
-ZONE_IDS = [f"-{commune.osm}" for commune in zone.COMMUNES]
+PARIS_ZONE = "-7444"  # OSM relation of the City of Paris
 
 
 def ad_url(ad: dict) -> str:
-    city = re.sub(r"[^a-z0-9]+", "-", zone.ascii_lower(ad.get("city") or "ville")).strip("-")
+    city = re.sub(r"[^a-z0-9]+", "-", (ad.get("city") or "paris").lower()).strip("-")
     rooms = ad.get("roomsQuantity") or 1
     rooms_slug = f"{rooms}piece{'s' if rooms > 1 else ''}"
     return f"https://www.bienici.com/annonce/location/{city}/appartement/{rooms_slug}/{ad['id']}"
@@ -54,11 +52,10 @@ def collect(criteria: Criteria) -> list[dict]:
             "filterType": "rent",
             "propertyType": ["flat"],
             "maxPrice": criteria.max_rent,
-            "minArea": criteria.min_area,
             "onTheMarket": [True],
             "sortBy": "publicationDate",
             "sortOrder": "desc",
-            "zoneIdsByTypes": {"zoneIds": ZONE_IDS},
+            "zoneIdsByTypes": {"zoneIds": [PARIS_ZONE]},
         }
         if criteria.min_rent:
             filters["minPrice"] = criteria.min_rent

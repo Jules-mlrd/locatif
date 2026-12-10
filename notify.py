@@ -79,7 +79,7 @@ GROUP_FROM = 6
 def notify_listing(item: dict, published: float | None = None, site_url: str | None = None) -> None:
     """One flat, tapping it opens its ad."""
     price = f"{item.get('price')} €" if item.get("price") else "prix n/c"
-    bits = [item.get("location") or "Lieu non précisé", price]
+    bits = [item.get("location") or "Paris", price]
     if furnished_label(item):
         bits.append(furnished_label(item))
     if item.get("surface"):
@@ -90,7 +90,7 @@ def notify_listing(item: dict, published: float | None = None, site_url: str | N
         bits.append(age)
     send_ntfy(
         " · ".join(bits),
-        title="Nouvelle location",
+        title="Nouvelle location Paris",
         click=item.get("url") or site_url,
         tags="house,tada",
     )
@@ -110,7 +110,7 @@ def notify_new_listings(
     lines = []
     for item in listings[:8]:
         price = f"{item.get('price')}€" if item.get("price") else "?"
-        line = f"{price} — {item.get('location') or item.get('title') or '?'}"
+        line = f"{price} — {item.get('location') or item.get('title') or 'Paris'}"
         if furnished_label(item):
             line += f" · {furnished_label(item)}"
         if age := age_label(published.get(item["id"])):
