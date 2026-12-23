@@ -1,5 +1,5 @@
 <p align="center">
-  <img src=".github/assets/banner.jpg" alt="Locatif, a rental-listing watcher for Paris" width="100%">
+  <picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.webp"><img src=".github/assets/banner-light.webp" alt="Locatif, a rental-listing watcher for Paris" width="100%"></picture>
 </p>
 
 <p align="center">
@@ -17,8 +17,8 @@ no flat-sharing.
 
 <table>
 <tr>
-<td width="74%"><img src=".github/assets/board.jpg" alt="The board on a computer: filters, listing cards and a map"></td>
-<td width="26%"><img src=".github/assets/board-mobile.jpg" alt="The board on a phone"></td>
+<td width="74%"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/board-dark.webp"><img src=".github/assets/board-light.webp" alt="The board on a computer: filters, listing cards and a map"></picture></td>
+<td width="26%"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/board-mobile-dark.webp"><img src=".github/assets/board-mobile-light.webp" alt="The board on a phone"></picture></td>
 </tr>
 </table>
 
